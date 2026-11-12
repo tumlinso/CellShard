@@ -1428,18 +1428,10 @@ install(DIRECTORY "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/int
         PATTERN "*.cuh"
 )
 install(FILES
-    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/../src/common/real.cuh"
-    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/../src/common/types.cuh"
-    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/../src/common/cuda_compat.cuh"
+    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/common/real.cuh"
+    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/common/types.cuh"
+    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/common/cuda_compat.cuh"
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/common
-)
-install(FILES
-    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/types.cuh"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator
-)
-install(FILES
-    "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/interop/cellshard_access.cuh"
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/interop
 )
 install(FILES
     "${CELLSHARD_CELLERATOR_QUANTIZED_INCLUDE_ROOT}/Cellerator/interop/cellshard/access.cuh"

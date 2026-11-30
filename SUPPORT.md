@@ -80,7 +80,6 @@ CellShard `0.1.x` is intentionally narrow.
 - H5AD feature IDs come from the `var` index. Only exact `feature_name` and `feature_type` columns are selected. A missing name column falls back to the index; a missing type column stays empty. Packed feature-table values are formatted as text and nullable entries become empty strings, while source API optional-string reads distinguish null from empty.
 - Building CMake tests does not require Python. Fixture-backed H5AD test runs are registered only when the selected interpreter imports `anndata`, `h5py`, and `scipy`; otherwise CMake reports the skipped run and still builds the host test executable.
 - Binary wheels are Linux-only.
-- The standalone `cellshardH5adExport` app is part of CMake builds, but wheel builds package the Python extension only.
 - Python `.csh5` access is native-first: `Dataset.matrix()`, `Dataset.rows(...)`,
   slicing, and `head(...)` return lazy native views by default. CSR, SciPy, and
   Torch are explicit conversion formats or explicit `to_*` calls.

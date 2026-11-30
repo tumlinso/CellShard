@@ -509,7 +509,7 @@ python -m pip install .
 python -m pip wheel . --no-deps
 ```
 
-The Python package currently targets Linux `x86_64` and Python `3.10`-`3.13`. Wheel builds use the native CMake toolchain requirements above and need the installed `anndatapp` CMake package with HDF5 enabled on `CMAKE_PREFIX_PATH` or `anndatapp_DIR`; Python package dependencies do not supply this compiled dependency. They intentionally skip the standalone `cellshardH5adExport` app and package the Python extension plus Python-facing helpers. The Python surface now exposes both low-level file helpers and an owner/client bootstrap model built around serialized metadata snapshots; the client-facing retrieval path is still layered on the canonical container plus pack runtime model.
+The Python package currently targets Linux `x86_64` and Python `3.10`-`3.13`. Wheel builds use the native CMake toolchain requirements above and need the installed `anndatapp` CMake package with HDF5 enabled on `CMAKE_PREFIX_PATH` or `anndatapp_DIR`; Python package dependencies do not supply this compiled dependency. Wheels package the Python extension plus Python-facing helpers. The Python surface now exposes both low-level file helpers and an owner/client bootstrap model built around serialized metadata snapshots; the client-facing retrieval path is still layered on the canonical container plus pack runtime model.
 
 Hosted CI and portability notes live in `SUPPORT.md`.
 

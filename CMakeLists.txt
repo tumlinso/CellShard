@@ -121,7 +121,7 @@ set(CELLSHARD_VERSION 0.1.0)
 
 option(CELLSHARD_BUILD_EXPORT "Build the CellShard export helpers." ON)
 option(CELLSHARD_BUILD_INGEST "Build optional CUDA-backed CellShard dataset ingest and checks." OFF)
-option(CELLSHARD_ENABLE_PYTHON "Build the optional CellShard Python bindings and H5AD export app." OFF)
+option(CELLSHARD_ENABLE_PYTHON "Build the optional CellShard Python bindings." OFF)
 option(CELLSHARD_BUILD_APPS "Build optional CellShard applications." ON)
 option(CELLSHARD_BUILD_TESTS "Build CellShard-local test targets." OFF)
 option(CELLSHARD_ENABLE_CUDA_LINEINFO "Emit CUDA line mapping for Nsight profiling." OFF)
@@ -641,28 +641,6 @@ if(CELLSHARD_ENABLE_PYTHON)
         CXX_STANDARD_REQUIRED YES
     )
     cellshard_assert_no_torch_dependency(_cellshard)
-
-    if(CELLSHARD_BUILD_APPS)
-        add_executable(cellshardH5adExport
-            export/cellshard_h5ad_export.cc
-        )
-        target_include_directories(cellshardH5adExport PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}
-            ${CMAKE_CURRENT_SOURCE_DIR}/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/src
-            ${CMAKE_CURRENT_SOURCE_DIR}/export
-        )
-        target_link_libraries(cellshardH5adExport PRIVATE
-            cellshard_export
-            cellshard_h5ad_python
-            pybind11::embed
-        )
-        set_target_properties(cellshardH5adExport PROPERTIES
-            CXX_STANDARD ${CMAKE_CXX_STANDARD}
-            CXX_STANDARD_REQUIRED YES
-        )
-        cellshard_assert_no_torch_dependency(cellshardH5adExport)
-    endif()
 endif()
 
 if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
@@ -1310,9 +1288,6 @@ if(CELLSHARD_BUILD_TESTS)
     if(TARGET _cellshard)
         list(APPEND cellshard_package_test_dependencies _cellshard)
     endif()
-    if(TARGET cellshardH5adExport)
-        list(APPEND cellshard_package_test_dependencies cellshardH5adExport)
-    endif()
     if(TARGET cellshard)
         list(APPEND cellshard_package_test_dependencies cellshard)
     endif()
@@ -1383,12 +1358,6 @@ if(TARGET _cellshard)
     install(FILES
         python/cellshard/__init__.py
         DESTINATION cellshard
-    )
-endif()
-
-if(TARGET cellshardH5adExport)
-    install(TARGETS cellshardH5adExport
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
 endif()
 

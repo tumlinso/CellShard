@@ -70,6 +70,40 @@ CellShard does not own:
 - model training or inference
 - Torch or libtorch integration
 
+## Serve local slices
+
+The Linux build with `CELLSHARD_BUILD_SERVE=ON` provides a foreground daemon
+and the native `CellShard::client` target. Start the daemon with a new extent
+path in a writable directory and use that same path after a restart.
+
+```sh
+cellshard serve --source dataset.csh5 --extent-file prepared.cshard --socket cellshard.sock
+```
+
+The daemon reads an optimized bucketed Sliced-ELL `.csh5`. A client uses
+`describe` and `bind_catalog` to inspect the archive axes and select feature
+ordinals. `Client::open` binds an ordered, unique panel and can check the
+description used to make the selection. Use `Client::requirements` and
+`Client::read_into` directly or pass `Client::source()` to Cellerator's
+`FetchQueue`. Each result is CSR with archive row order, panel-local column
+indices, and the archived FP16 values. The caller owns the result buffers.
+
+The first use of a row tile decodes its source partition and persists reusable
+feature postings for that tile. Later windows and panels use those postings,
+including after the daemon restarts. The default extent quota is 1 GiB and
+`--extent-budget-mib` sets a different quota. Requests can cover up to 16,384
+rows, and the reply cap is 64 MiB. Stop the foreground process with SIGINT or
+SIGTERM. Use a socket path inside a private directory. After an abrupt exit,
+remove the stopped daemon's stale socket or choose a new path.
+
+For complete I/O accounting, collect `WorkStats` from both
+`Client::requirements` and `Client::read_into`. `FetchQueue` contributes
+read statistics from its read callback, while a cold sizing call can prepare
+new extents.
+
+See the [appendable extent contract](docs/SPEC_CSHARD_EXTENTS_V2.md) for source
+binding, recovery, and byte accounting.
+
 ## Source Layout
 
 CellShard is mainly a header-first C++/CUDA library. Public reusable surfaces live under `include/CellShard/`, while implementation files live under `src/`, `export/`, and `python/`.

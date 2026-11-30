@@ -66,14 +66,14 @@ void fill_blocked_ell_part(::cellerator::tensor::base::blocked_ell *part) {
     require(allocate(part) != 0, "blocked-ELL allocate failed");
     part->blockColIdx[0] = 0u;
     part->blockColIdx[1] = 1u;
-    part->val[0] = __float2half(1.0f);
-    part->val[1] = __float2half(0.0f);
-    part->val[2] = __float2half(2.0f);
-    part->val[3] = __float2half(0.0f);
-    part->val[4] = __float2half(0.0f);
-    part->val[5] = __float2half(3.0f);
-    part->val[6] = __float2half(0.0f);
-    part->val[7] = __float2half(4.0f);
+    part->val[0] = ::cellerator::real::store_f16_storage(1.0f);
+    part->val[1] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[2] = ::cellerator::real::store_f16_storage(2.0f);
+    part->val[3] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[4] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[5] = ::cellerator::real::store_f16_storage(3.0f);
+    part->val[6] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[7] = ::cellerator::real::store_f16_storage(4.0f);
 }
 
 std::string temp_cshard_path() {
@@ -169,7 +169,7 @@ void fill_blocked_from_csr(::cellerator::tensor::base::blocked_ell *part, const 
     require(allocate(part) != 0, "test blocked-ELL allocate failed");
     for (std::uint64_t i = 0u; i < csr.rows * width; ++i) {
         part->blockColIdx[(std::size_t) i] = ::cellerator::tensor::base::blocked_ell_invalid_col;
-        part->val[(std::size_t) i] = __float2half(0.0f);
+        part->val[(std::size_t) i] = ::cellerator::real::store_f16_storage(0.0f);
     }
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
         const std::int64_t begin = csr.indptr[(std::size_t) row];
@@ -177,7 +177,7 @@ void fill_blocked_from_csr(::cellerator::tensor::base::blocked_ell *part, const 
         for (std::int64_t ptr = begin; ptr < end; ++ptr) {
             const std::size_t slot = (std::size_t) row * width + (std::size_t) (ptr - begin);
             part->blockColIdx[slot] = (std::uint32_t) csr.indices[(std::size_t) ptr];
-            part->val[slot] = __float2half(csr.data[(std::size_t) ptr]);
+            part->val[slot] = ::cellerator::real::store_f16_storage(csr.data[(std::size_t) ptr]);
         }
     }
 }
@@ -194,7 +194,7 @@ void fill_sliced_from_csr(::cellerator::tensor::base::sliced_ell *part, const cs
     require(allocate(part, 1u, offsets, widths) != 0, "test sliced-ELL allocate failed");
     for (std::uint64_t i = 0u; i < csr.rows * width; ++i) {
         part->col_idx[(std::size_t) i] = ::cellerator::tensor::base::sliced_ell_invalid_col;
-        part->val[(std::size_t) i] = __float2half(0.0f);
+        part->val[(std::size_t) i] = ::cellerator::real::store_f16_storage(0.0f);
     }
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
         const std::int64_t begin = csr.indptr[(std::size_t) row];
@@ -202,7 +202,7 @@ void fill_sliced_from_csr(::cellerator::tensor::base::sliced_ell *part, const cs
         for (std::int64_t ptr = begin; ptr < end; ++ptr) {
             const std::size_t slot = (std::size_t) row * width + (std::size_t) (ptr - begin);
             part->col_idx[slot] = (std::uint32_t) csr.indices[(std::size_t) ptr];
-            part->val[slot] = __float2half(csr.data[(std::size_t) ptr]);
+            part->val[slot] = ::cellerator::real::store_f16_storage(csr.data[(std::size_t) ptr]);
         }
     }
 }

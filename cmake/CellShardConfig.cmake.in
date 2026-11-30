@@ -63,6 +63,7 @@ set(CellShard_KNOWN_COMPONENTS
     runtime
     ingest
     anndata_ingest
+    client
     export
     h5ad_python
 )

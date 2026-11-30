@@ -373,4 +373,64 @@ int choose_bucket_count_for_sliced_ell_partition(const ::cellerator::tensor::bas
     return choose_bucket_count_for_sliced_part(part, bucket_count_out, bucketed_bytes_out);
 }
 
+namespace serve {
+namespace {
+
+uint32_t blob_u32(const unsigned char *p) noexcept {
+    uint32_t value;
+    __builtin_memcpy(&value, p, sizeof(value));
+    return value;
+}
+
+bool partition_blob_fits(const unsigned char *data, size_t bytes, uint32_t cols) noexcept {
+    static_assert(sizeof(::real::storage_t) == 2 && sizeof(types::idx_t) == 4);
+    if (bytes < 20) return false;
+    const uint32_t rows = blob_u32(data), segments = blob_u32(data + 12);
+    const uint32_t slices = blob_u32(data + 16);
+    if (!rows || blob_u32(data + 4) != cols || !segments || segments > rows || !slices || slices > rows) return false;
+    const uint64_t tables = uint64_t(4) * (uint64_t(segments) + 2 * uint64_t(rows) + 2 * uint64_t(slices) + 2);
+    if (tables > bytes - 20) return false;
+    const auto *segment_offsets = data + 20;
+    const auto *to_canonical = segment_offsets + 4 * (size_t(segments) + 1);
+    const auto *from_canonical = to_canonical + 4 * size_t(rows);
+    const auto *slice_offsets = from_canonical + 4 * size_t(rows);
+    if (blob_u32(segment_offsets) || blob_u32(segment_offsets + 4 * size_t(segments)) != rows
+        || blob_u32(slice_offsets) || blob_u32(slice_offsets + 4 * size_t(slices)) != rows) return false;
+    for (uint32_t s = 0; s < slices; ++s)
+        if (blob_u32(slice_offsets + 4 * size_t(s)) >= blob_u32(slice_offsets + 4 * (size_t(s) + 1))) return false;
+    for (uint32_t r = 0; r < rows; ++r) {
+        const uint32_t canonical = blob_u32(to_canonical + 4 * size_t(r));
+        if (canonical >= rows || blob_u32(from_canonical + 4 * size_t(canonical)) != r) return false;
+    }
+
+    // A bucket stores one Sliced-ELL slice. Validate its extent before the
+    // legacy decoder allocates arrays from its stored dimensions.
+    size_t at = 20 + size_t(tables);
+    for (uint32_t s = 0; s < segments; ++s) {
+        const uint32_t first = blob_u32(segment_offsets + 4 * size_t(s));
+        const uint32_t end = blob_u32(segment_offsets + 4 * (size_t(s) + 1));
+        if (first >= end || end > rows || bytes - at < 29) return false;
+        const auto *seg = data + at;
+        if (*seg != disk_format_sliced_ell || blob_u32(seg + 1) != end - first || blob_u32(seg + 5) != cols
+            || blob_u32(seg + 13) != 1 || blob_u32(seg + 17) || blob_u32(seg + 21) != end - first) return false;
+        const uint64_t slots = uint64_t(end - first) * blob_u32(seg + 25);
+        if (slots < blob_u32(seg + 9) || slots > (bytes - at - 29) / 6) return false;
+        at += 29 + 6 * size_t(slots);
+    }
+    return at == bytes;
+}
+
+} // namespace
+
+bool decode_archive_partition(void *blob, size_t bytes, uint32_t cols,
+                              bucketed_sliced_ell_partition *out) noexcept {
+    if (!partition_blob_fits(static_cast<const unsigned char *>(blob), bytes, cols)) return false;
+    FILE *fp = fmemopen(blob, bytes, "rb");
+    if (!fp) return false;
+    const bool ok = load_sliced_execution_partition_blob(fp, out) != 0;
+    fclose(fp);
+    return ok;
+}
+
+} // namespace serve
 } // namespace cellshard

@@ -1,5 +1,9 @@
 #include <CellShard/io/cshard.hh>
 
+#if CELLSHARD_BUILD_SERVE_APP
+#include "../serve/service_main.hh"
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -23,6 +27,9 @@ namespace {
 void usage() {
     std::fprintf(stderr,
                  "usage:\n"
+#if CELLSHARD_BUILD_SERVE_APP
+                 "  cellshard serve --source FILE --extent-file FILE --socket PATH [--extent-budget-mib N]\n"
+#endif
                  "  cellshard ingest mtx-series (--manifest path.tsv | --root dir) --out dataset.csh5\n"
                  "  cellshard cshard inspect <dataset.cshard>\n"
                  "  cellshard cshard validate <dataset.cshard>\n"
@@ -125,6 +132,10 @@ int main(int argc, char **argv) {
         if (argc >= 3 && std::string(argv[1]) == "ingest" && std::string(argv[2]) == "mtx-series") {
             return cellshard_ingest_mtx_series_main(argc - 3, argv + 3);
         }
+#endif
+#if CELLSHARD_BUILD_SERVE_APP
+        if (argc >= 2 && __builtin_strcmp(argv[1], "serve") == 0)
+            return cellshard_serve_main(argc - 2, argv + 2);
 #endif
         if (argc >= 2 && std::string(argv[1]) == "cshard") return cshard_main(argc - 1, argv + 1);
         usage();

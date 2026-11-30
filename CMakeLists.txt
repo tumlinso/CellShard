@@ -124,6 +124,15 @@ option(CELLSHARD_BUILD_INGEST "Build optional CUDA-backed CellShard dataset inge
 option(CELLSHARD_ENABLE_PYTHON "Build the optional CellShard Python bindings." OFF)
 option(CELLSHARD_BUILD_APPS "Build optional CellShard applications." ON)
 option(CELLSHARD_BUILD_TESTS "Build CellShard-local test targets." OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CELLSHARD_BUILD_APPS)
+    set(cellshard_serve_default ON)
+else()
+    set(cellshard_serve_default OFF)
+endif()
+option(CELLSHARD_BUILD_SERVE "Build the local daemon and native client." ${cellshard_serve_default})
+if(CELLSHARD_BUILD_SERVE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "CELLSHARD_BUILD_SERVE requires Linux.")
+endif()
 option(CELLSHARD_ENABLE_CUDA_LINEINFO "Emit CUDA line mapping for Nsight profiling." OFF)
 option(CELLSHARD_ENABLE_CELLERATOR_QUANTIZED "Build quantized storage plumbing against Cellerator's quantized format ABI." ON)
 set(CELLSHARD_CELLERATOR_SOURCE_DIR "" CACHE PATH
@@ -643,6 +652,15 @@ if(CELLSHARD_ENABLE_PYTHON)
     cellshard_assert_no_torch_dependency(_cellshard)
 endif()
 
+if(CELLSHARD_BUILD_SERVE)
+    add_library(cellshard_client STATIC src/serve/catalog.cc src/serve/client.cc)
+    add_library(CellShard::client ALIAS cellshard_client)
+    set_target_properties(cellshard_client PROPERTIES EXPORT_NAME client)
+    target_link_libraries(cellshard_client PUBLIC cellshard_headers)
+    list(APPEND CELLSHARD_INSTALL_TARGETS cellshard_client)
+    list(APPEND CELLSHARD_PACKAGE_COMPONENTS client)
+endif()
+
 if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
     set(cellshard_app_sources src/apps/cellshard_main.cc)
     if(CELLSHARD_BUILD_INGEST)
@@ -660,6 +678,18 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
     target_link_libraries(cellshard PRIVATE
         cellshard_export
     )
+    if(CELLSHARD_BUILD_SERVE)
+        add_library(cellshard_serve STATIC
+            src/serve/archive_source.cc
+            src/serve/extent_store.cc
+            src/serve/service_main.cc
+            src/serve/socket_server.cc
+        )
+        target_include_directories(cellshard_serve PRIVATE ${HDF5_INCLUDE_DIRS})
+        target_link_libraries(cellshard_serve PRIVATE cellshard_inspect cellshard_client)
+        target_link_libraries(cellshard PRIVATE cellshard_serve)
+        target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_SERVE_APP=1)
+    endif()
     if(CELLSHARD_CELLERATOR_BUILD_DIR)
         # The separate producer already built these interfaces. Let Clang
         # load those BMIs directly from the CLI translation unit.
@@ -692,6 +722,35 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
 endif()
 
 if(CELLSHARD_BUILD_TESTS)
+    if(TARGET cellshard_serve)
+        add_executable(cellShardServeExtentStoreTest tests/serve_extent_store_test.cc)
+        target_include_directories(cellShardServeExtentStoreTest PRIVATE src/serve)
+        target_link_libraries(cellShardServeExtentStoreTest PRIVATE cellshard_serve)
+        add_test(NAME cellShardServeExtentStore COMMAND cellShardServeExtentStoreTest)
+
+        add_executable(cellShardServeIntegrationTest
+            tests/serve_archive_fixture.cc tests/serve_integration_test.cc)
+        target_include_directories(cellShardServeIntegrationTest PRIVATE src ${HDF5_INCLUDE_DIRS})
+        target_link_libraries(cellShardServeIntegrationTest PRIVATE cellshard_export cellshard_client)
+        add_dependencies(cellShardServeIntegrationTest cellshard)
+        if(TARGET Cellerator::execution_streaming)
+            target_link_libraries(cellShardServeIntegrationTest PRIVATE Cellerator::execution_streaming)
+            target_compile_definitions(cellShardServeIntegrationTest PRIVATE CELLSHARD_TEST_FETCH_QUEUE=1)
+        elseif(CELLSHARD_CELLERATOR_BUILD_DIR AND EXISTS
+                "${CELLSHARD_CELLERATOR_BUILD_DIR}/src/execution/streaming/libcellerator_execution_streaming.a")
+            target_link_libraries(cellShardServeIntegrationTest PRIVATE
+                "${CELLSHARD_CELLERATOR_BUILD_DIR}/src/execution/streaming/libcellerator_execution_streaming.a")
+            target_compile_definitions(cellShardServeIntegrationTest PRIVATE CELLSHARD_TEST_FETCH_QUEUE=1)
+        endif()
+        add_test(NAME cellShardServeIntegration
+            COMMAND cellShardServeIntegrationTest "$<TARGET_FILE:cellshard>")
+
+        add_executable(cellShardServeReplay bench/serve_replay.cc)
+        target_include_directories(cellShardServeReplay PRIVATE ${HDF5_INCLUDE_DIRS})
+        target_link_libraries(cellShardServeReplay PRIVATE cellshard_serve cellshard_inspect cellshard_client)
+        add_dependencies(cellShardServeReplay cellshard)
+    endif()
+
     set(cellshard_anndata_fixture_python_status "not-run")
     add_executable(cellShardAnnDataIngestTest
         tests/anndata_ingest_test.cc
@@ -1371,9 +1430,19 @@ install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING
         PATTERN "CellShard/ingest" EXCLUDE
+        PATTERN "CellShard/serve" EXCLUDE
         PATTERN "*.hh"
         PATTERN "*.cuh"
 )
+
+if(TARGET cellshard_client)
+    install(DIRECTORY include/CellShard/serve
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard)
+    install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/execution/streaming/source.hh"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/execution/streaming)
+    install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/memory/status.hh"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/memory)
+endif()
 
 install(FILES include/CellShard/ingest/anndata.hh
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard/ingest

@@ -25,7 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
-import cellerator.rds;
+import cellerator.io.rds;
 
 namespace {
 

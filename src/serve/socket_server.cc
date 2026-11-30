@@ -120,7 +120,7 @@ void handle_request(int fd, const Service &service, uint32_t *panel, char *respo
 }
 
 int listen_and_serve(int fd, const sockaddr_un &address, socklen_t address_bytes,
-                     const Service &service, uint32_t *panel, char *response) noexcept {
+                     ConnectionHandler handle, void *context) noexcept {
     const mode_t saved_mask = umask(0177);
     const int bound = bind(fd, reinterpret_cast<const sockaddr *>(&address), address_bytes);
     umask(saved_mask);
@@ -146,7 +146,7 @@ int listen_and_serve(int fd, const sockaddr_un &address, socklen_t address_bytes
             break;
         }
         if (wire::same_user(peer, uid) && wire::set_timeout(peer, 5))
-            handle_request(peer, service, panel, response);
+            handle(peer, context);
         close(peer);
     }
 
@@ -158,6 +158,29 @@ int listen_and_serve(int fd, const sockaddr_un &address, socklen_t address_bytes
 }
 
 } // namespace
+
+int serve_connections(const char *path, ConnectionHandler handle, void *context) noexcept {
+    sockaddr_un address{};
+    socklen_t address_bytes = 0;
+    if (!handle || !wire::socket_address(path, &address, &address_bytes)) return 1;
+    int result = 1;
+    struct sigaction action{}, saved_int{}, saved_term{};
+    action.sa_handler = stop;
+    sigemptyset(&action.sa_mask);
+    stop_requested = 0;
+    if (sigaction(SIGINT, &action, &saved_int) == 0) {
+        if (sigaction(SIGTERM, &action, &saved_term) == 0) {
+            const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+            if (fd >= 0) {
+                result = listen_and_serve(fd, address, address_bytes, handle, context);
+                close(fd);
+            }
+            sigaction(SIGTERM, &saved_term, nullptr);
+        }
+        sigaction(SIGINT, &saved_int, nullptr);
+    }
+    return result;
+}
 
 int serve_socket(const char *path, const Service &service) noexcept {
     sockaddr_un address{};
@@ -173,21 +196,12 @@ int serve_socket(const char *path, const Service &service) noexcept {
     auto *response = static_cast<char *>(malloc(wire::max_body_bytes));
     int result = 1;
     if ((!panel_capacity || panel) && response) {
-        struct sigaction action{}, saved_int{}, saved_term{};
-        action.sa_handler = stop;
-        sigemptyset(&action.sa_mask);
-        stop_requested = 0;
-        if (sigaction(SIGINT, &action, &saved_int) == 0) {
-            if (sigaction(SIGTERM, &action, &saved_term) == 0) {
-                const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-                if (fd >= 0) {
-                    result = listen_and_serve(fd, address, address_bytes, service, panel, response);
-                    close(fd);
-                }
-                sigaction(SIGTERM, &saved_term, nullptr);
-            }
-            sigaction(SIGINT, &saved_int, nullptr);
-        }
+        struct Work { const Service &service; uint32_t *panel; char *response; };
+        Work work{service, panel, response};
+        result = serve_connections(path, [](int fd, void *context) noexcept {
+            const auto &state = *static_cast<Work *>(context);
+            handle_request(fd, state.service, state.panel, state.response);
+        }, &work);
     }
     free(response);
     free(panel);

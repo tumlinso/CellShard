@@ -18,6 +18,7 @@ CellShard `0.1.x` is intentionally narrow.
   - `CellShard::runtime` when CUDA is enabled
   - `CellShard::ingest` when CUDA ingest is enabled
   - `CellShard::export`
+  - `CellShard::client` when Linux serving is enabled
   - `CellShard::h5ad_python` when Python is enabled
 - Header-only C++ access adapters:
   - `cellshard::access::adapter_view<Binding>`
@@ -73,6 +74,11 @@ CellShard `0.1.x` is intentionally narrow.
 ## Support Notes
 
 - CPU-only builds are supported for inspect/materialize portability and packaging smoke checks, not for the normal high-throughput runtime path.
+- `CELLSHARD_BUILD_PRELOADED_SERVE=ON` adds `cellshard serve-preloaded` and
+  the preloaded client in `CellShard::client` to the Linux host build. The
+  server uses the providers available in the installed `Cellerator::io`
+  package. The client uses installed Cellerator headers and fills caller-owned
+  host buffers with native matrix blocks and available axis tables.
 - CUDA-enabled release validation should use the same host/toolchain class as the main CellShard development environment.
 - `CellShard::anndata_ingest` is a compiled host API and builds without CUDA. Its sparse reader exposes CSR/CSC chunks and metadata from backed H5AD sources through the required native `anndatapp` module dependency.
 - The reader accepts versioned CSR/CSC H5AD encodings and rejects unversioned files, legacy h5sparse, unsupported compound encodings, dense matrices, and unsupported encodings without legacy fallback or automatic conversion.

@@ -131,6 +131,7 @@ else()
 endif()
 option(CELLSHARD_BUILD_SERVE "Build the local daemon and native client." ${cellshard_serve_default})
 option(CELLSHARD_BUILD_RDS_SERVE "Enable the host RDS daemon and subprocess reader." OFF)
+option(CELLSHARD_BUILD_PRELOADED_SERVE "Serve matrices preloaded through Cellerator I/O." OFF)
 if(CELLSHARD_BUILD_SERVE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "CELLSHARD_BUILD_SERVE requires Linux.")
 endif()
@@ -138,6 +139,13 @@ if(CELLSHARD_BUILD_RDS_SERVE AND
         (NOT CELLSHARD_BUILD_SERVE OR NOT CELLSHARD_BUILD_APPS OR NOT CELLSHARD_BUILD_EXPORT
          OR CELLSHARD_ENABLE_CUDA))
     message(FATAL_ERROR "RDS serving requires the host CellShard executable with serve and export enabled.")
+endif()
+if(CELLSHARD_BUILD_PRELOADED_SERVE)
+    if(NOT CELLSHARD_BUILD_SERVE OR NOT CELLSHARD_BUILD_APPS OR NOT CELLSHARD_BUILD_EXPORT
+       OR CELLSHARD_ENABLE_CUDA)
+        message(FATAL_ERROR "Preloaded serving requires the host CellShard executable with serve and export enabled.")
+    endif()
+    find_package(Cellerator CONFIG REQUIRED COMPONENTS io)
 endif()
 option(CELLSHARD_ENABLE_CUDA_LINEINFO "Emit CUDA line mapping for Nsight profiling." OFF)
 option(CELLSHARD_ENABLE_CELLERATOR_QUANTIZED "Build quantized storage plumbing against Cellerator's quantized format ABI." ON)
@@ -666,6 +674,10 @@ if(CELLSHARD_BUILD_SERVE)
     if(CELLSHARD_BUILD_RDS_SERVE)
         target_sources(cellshard_client PRIVATE src/serve/rds_client.cc)
     endif()
+    if(CELLSHARD_BUILD_PRELOADED_SERVE)
+        target_sources(cellshard_client PRIVATE src/serve/preloaded_client.cc)
+        target_link_libraries(cellshard_client PUBLIC Cellerator::headers)
+    endif()
     list(APPEND CELLSHARD_INSTALL_TARGETS cellshard_client)
     list(APPEND CELLSHARD_PACKAGE_COMPONENTS client)
 endif()
@@ -699,6 +711,14 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
         target_link_libraries(cellshard PRIVATE cellshard_serve)
         target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_SERVE_APP=1)
     endif()
+    if(CELLSHARD_BUILD_PRELOADED_SERVE)
+        add_library(cellshard_preloaded_serve STATIC src/serve/preloaded_server.cc)
+        target_include_directories(cellshard_preloaded_serve PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(cellshard_preloaded_serve PRIVATE
+            cellshard_serve Cellerator::io Cellerator::headers)
+        target_link_libraries(cellshard PRIVATE cellshard_preloaded_serve)
+        target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_PRELOADED_SERVE_APP=1)
+    endif()
     if(CELLSHARD_BUILD_RDS_SERVE)
         find_package(Threads REQUIRED)
         add_library(cellshard_rds_serve STATIC
@@ -724,7 +744,7 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
             set_source_files_properties(src/serve/rds_engine.cc PROPERTIES
                 CXX_SCAN_FOR_MODULES OFF
                 OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
-                COMPILE_OPTIONS "-fmodule-file=cellerator.rds=${Cellerator_RDS_HOST_BMI}")
+                COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
             target_link_libraries(cellshard_rds_serve PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
         else()
             find_package(Cellerator CONFIG REQUIRED COMPONENTS rds)
@@ -765,6 +785,15 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
 endif()
 
 if(CELLSHARD_BUILD_TESTS)
+    if(TARGET cellshard_preloaded_serve)
+        add_executable(cellShardServePreloadedTest tests/serve_preloaded_test.cc)
+        target_link_libraries(cellShardServePreloadedTest PRIVATE
+            cellshard_client Cellerator::io anndatapp::anndatapp)
+        add_dependencies(cellShardServePreloadedTest cellshard)
+        add_test(NAME cellShardServePreloaded
+            COMMAND cellShardServePreloadedTest "$<TARGET_FILE:cellshard>")
+        set_tests_properties(cellShardServePreloaded PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+    endif()
     if(TARGET cellshard_serve)
         add_executable(cellShardServeExtentStoreTest tests/serve_extent_store_test.cc)
         target_include_directories(cellShardServeExtentStoreTest PRIVATE src/serve)
@@ -809,7 +838,7 @@ if(CELLSHARD_BUILD_TESTS)
             set_source_files_properties(bench/serve_rds_replay.cc PROPERTIES
                 CXX_SCAN_FOR_MODULES OFF
                 OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
-                COMPILE_OPTIONS "-fmodule-file=cellerator.rds=${Cellerator_RDS_HOST_BMI}")
+                COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
             target_link_libraries(cellShardServeRdsReplay PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
         else()
             target_link_libraries(cellShardServeRdsReplay PRIVATE Cellerator::rds)
@@ -1449,6 +1478,10 @@ if(CELLSHARD_BUILD_TESTS)
             -DCMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}
         )
     endif()
+    set(cellshard_package_test_dependency_args)
+    if(CELLSHARD_BUILD_PRELOADED_SERVE)
+        list(APPEND cellshard_package_test_dependency_args -DCellerator_DIR=${Cellerator_DIR})
+    endif()
 
     add_custom_target(cellShardInspectPackageTest
         DEPENDS
@@ -1474,6 +1507,7 @@ if(CELLSHARD_BUILD_TESTS)
             -DCELLSHARD_EXPECT_RUNTIME=${cellshard_package_test_expect_runtime}
             -DCELLSHARD_EXPECT_INGEST=${cellshard_package_test_expect_ingest}
             ${cellshard_package_test_cuda_config_args}
+            ${cellshard_package_test_dependency_args}
         COMMAND ${CMAKE_COMMAND} --build ${cellshard_package_test_build} -j 1
         USES_TERMINAL
     )
@@ -1523,8 +1557,14 @@ if(TARGET cellshard_client)
         install(FILES include/CellShard/serve/rds_client.hh
             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard/serve)
     endif()
+    if(CELLSHARD_BUILD_PRELOADED_SERVE)
+        install(FILES include/CellShard/serve/preloaded_client.hh
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard/serve)
+    endif()
     install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/execution/streaming/source.hh"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/execution/streaming)
+    install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/common/scalar_type.hh"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/common)
     install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/memory/status.hh"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/memory)
 endif()

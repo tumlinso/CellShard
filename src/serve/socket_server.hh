@@ -4,6 +4,12 @@
 
 namespace cellshard::serve {
 
+using ConnectionHandler = void (*)(int, void *) noexcept;
+
+// Run a same-user foreground listener. Each accepted connection is handled
+// serially and closed as soon as the handler returns.
+int serve_connections(const char *path, ConnectionHandler handle, void *context) noexcept;
+
 struct Service {
     void *context = nullptr;
     Description description{};

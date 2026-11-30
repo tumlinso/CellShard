@@ -138,6 +138,32 @@ cache directory to enable native subprocess fallback. A one-shot reader
 finishes the index for a cold source so separate sizing and reading calls can
 reuse it. Transport and overall request deadlines are client options.
 
+### Preloaded matrices
+
+Configure the Linux host build with `CELLSHARD_BUILD_PRELOADED_SERVE=ON`
+and point CMake at an installed `Cellerator::io` package. Select the input
+providers when building Cellerator.
+
+```sh
+cellshard serve-preloaded --mex ./filtered_feature_bc_matrix \
+    --socket ./preloaded.sock --budget-mib 1024
+```
+
+Use `--source FILE` for a matrix file. `--index FILE` selects an existing
+source index where supported, `--matrix NAME` selects a named matrix, and
+`--major rows|columns` declares the grouped axis for Matrix Market. The
+foreground process validates and preloads one selected matrix before accepting
+requests. The budget covers matrix data, axis tables, and the provisioned
+reader workspace. Retained bytes report the matrix and axis tables after the
+reader is closed. It serves native dense or compressed sparse blocks and the
+available axis tables. Stop the process with SIGINT or SIGTERM.
+
+The preloaded client is in `<CellShard/serve/preloaded_client.hh>` and links
+through `CellShard::client`. It exposes a borrowed `cellerator::io::Source`
+and reads replies into caller-owned host buffers. The client and server each
+own their local storage. `last_round_trip_ns()` covers the completed exchange,
+and I/O counters record wire bytes and time spent preparing the reply header.
+
 ## Source Layout
 
 CellShard is mainly a header-first C++/CUDA library. Public reusable surfaces live under `include/CellShard/`, while implementation files live under `src/`, `export/`, and `python/`.

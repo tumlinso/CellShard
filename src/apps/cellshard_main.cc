@@ -3,6 +3,9 @@
 #if CELLSHARD_BUILD_SERVE_APP
 #include "../serve/service_main.hh"
 #endif
+#if CELLSHARD_BUILD_RDS_SERVE_APP
+#include "../serve/rds_main.hh"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +32,9 @@ void usage() {
                  "usage:\n"
 #if CELLSHARD_BUILD_SERVE_APP
                  "  cellshard serve --source FILE --extent-file FILE --socket PATH [--extent-budget-mib N]\n"
+#endif
+#if CELLSHARD_BUILD_RDS_SERVE_APP
+                 "  cellshard serve --manifest TSV --cache-dir DIR --socket PATH [--lookahead N] [--extent-cache-mib N] [--checkpoint-mib N] [--full-index-first]\n"
 #endif
                  "  cellshard ingest mtx-series (--manifest path.tsv | --root dir) --out dataset.csh5\n"
                  "  cellshard cshard inspect <dataset.cshard>\n"
@@ -134,8 +140,18 @@ int main(int argc, char **argv) {
         }
 #endif
 #if CELLSHARD_BUILD_SERVE_APP
-        if (argc >= 2 && __builtin_strcmp(argv[1], "serve") == 0)
+        if (argc >= 2 && __builtin_strcmp(argv[1], "serve") == 0) {
+#if CELLSHARD_BUILD_RDS_SERVE_APP
+            for (int i = 2; i < argc; ++i)
+                if (__builtin_strcmp(argv[i], "--manifest") == 0)
+                    return cellshard_rds_main(argc - 2, argv + 2, false);
+#endif
             return cellshard_serve_main(argc - 2, argv + 2);
+        }
+#endif
+#if CELLSHARD_BUILD_RDS_SERVE_APP
+        if (argc >= 2 && __builtin_strcmp(argv[1], "read-rds") == 0)
+            return cellshard_rds_main(argc - 2, argv + 2, true);
 #endif
         if (argc >= 2 && std::string(argv[1]) == "cshard") return cshard_main(argc - 1, argv + 1);
         usage();

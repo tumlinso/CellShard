@@ -130,8 +130,14 @@ else()
     set(cellshard_serve_default OFF)
 endif()
 option(CELLSHARD_BUILD_SERVE "Build the local daemon and native client." ${cellshard_serve_default})
+option(CELLSHARD_BUILD_RDS_SERVE "Enable the host RDS daemon and subprocess reader." OFF)
 if(CELLSHARD_BUILD_SERVE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "CELLSHARD_BUILD_SERVE requires Linux.")
+endif()
+if(CELLSHARD_BUILD_RDS_SERVE AND
+        (NOT CELLSHARD_BUILD_SERVE OR NOT CELLSHARD_BUILD_APPS OR NOT CELLSHARD_BUILD_EXPORT
+         OR CELLSHARD_ENABLE_CUDA))
+    message(FATAL_ERROR "RDS serving requires the host CellShard executable with serve and export enabled.")
 endif()
 option(CELLSHARD_ENABLE_CUDA_LINEINFO "Emit CUDA line mapping for Nsight profiling." OFF)
 option(CELLSHARD_ENABLE_CELLERATOR_QUANTIZED "Build quantized storage plumbing against Cellerator's quantized format ABI." ON)
@@ -657,6 +663,9 @@ if(CELLSHARD_BUILD_SERVE)
     add_library(CellShard::client ALIAS cellshard_client)
     set_target_properties(cellshard_client PROPERTIES EXPORT_NAME client)
     target_link_libraries(cellshard_client PUBLIC cellshard_headers)
+    if(CELLSHARD_BUILD_RDS_SERVE)
+        target_sources(cellshard_client PRIVATE src/serve/rds_client.cc)
+    endif()
     list(APPEND CELLSHARD_INSTALL_TARGETS cellshard_client)
     list(APPEND CELLSHARD_PACKAGE_COMPONENTS client)
 endif()
@@ -689,6 +698,40 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
         target_link_libraries(cellshard_serve PRIVATE cellshard_inspect cellshard_client)
         target_link_libraries(cellshard PRIVATE cellshard_serve)
         target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_SERVE_APP=1)
+    endif()
+    if(CELLSHARD_BUILD_RDS_SERVE)
+        find_package(Threads REQUIRED)
+        add_library(cellshard_rds_serve STATIC
+            src/serve/rds_engine.cc
+            src/serve/rds_main.cc
+            src/serve/rds_rpc.cc
+            src/serve/rds_tiles.cc
+        )
+        target_link_libraries(cellshard_rds_serve PRIVATE cellshard_serve cellshard_client Threads::Threads)
+        if(CELLSHARD_CELLERATOR_BUILD_DIR)
+            include("${CELLSHARD_CELLERATOR_BUILD_DIR}/CelleratorRdsHost.cmake")
+            if(NOT Cellerator_RDS_HOST_SOURCE_DIR STREQUAL CELLSHARD_CELLERATOR_SOURCE_DIR
+               OR NOT Cellerator_RDS_HOST_COMPILER STREQUAL CMAKE_CXX_COMPILER
+               OR NOT Cellerator_RDS_HOST_VERSION STREQUAL CMAKE_CXX_COMPILER_VERSION
+               OR NOT Cellerator_RDS_HOST_CONFIG STREQUAL CMAKE_BUILD_TYPE
+               OR NOT Cellerator_RDS_HOST_FLAGS STREQUAL CMAKE_CXX_FLAGS
+               OR NOT "${Cellerator_RDS_HOST_CONFIG_FLAGS}" STREQUAL "${CMAKE_CXX_FLAGS_${_cellshard_config}}"
+               OR NOT EXISTS "${Cellerator_RDS_HOST_BMI}"
+               OR NOT EXISTS "${Cellerator_RDS_HOST_LIBRARY}")
+                message(FATAL_ERROR "Build a compatible Cellerator RDS target with CELLERATOR_ENABLE_RDS=ON first.")
+            endif()
+            find_package(ZLIB REQUIRED)
+            set_source_files_properties(src/serve/rds_engine.cc PROPERTIES
+                CXX_SCAN_FOR_MODULES OFF
+                OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
+                COMPILE_OPTIONS "-fmodule-file=cellerator.rds=${Cellerator_RDS_HOST_BMI}")
+            target_link_libraries(cellshard_rds_serve PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
+        else()
+            find_package(Cellerator CONFIG REQUIRED COMPONENTS rds)
+            target_link_libraries(cellshard_rds_serve PRIVATE Cellerator::rds)
+        endif()
+        target_link_libraries(cellshard PRIVATE cellshard_rds_serve)
+        target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_RDS_SERVE_APP=1)
     endif()
     if(CELLSHARD_CELLERATOR_BUILD_DIR)
         # The separate producer already built these interfaces. Let Clang
@@ -749,6 +792,44 @@ if(CELLSHARD_BUILD_TESTS)
         target_include_directories(cellShardServeReplay PRIVATE ${HDF5_INCLUDE_DIRS})
         target_link_libraries(cellShardServeReplay PRIVATE cellshard_serve cellshard_inspect cellshard_client)
         add_dependencies(cellShardServeReplay cellshard)
+    endif()
+    if(TARGET cellshard_rds_serve)
+        add_executable(cellShardServeRdsTest tests/serve_rds_test.cc)
+        target_link_libraries(cellShardServeRdsTest PRIVATE cellshard_client)
+        add_dependencies(cellShardServeRdsTest cellshard)
+        add_executable(cellShardServeRdsTilesTest tests/serve_rds_tiles_test.cc)
+        target_include_directories(cellShardServeRdsTilesTest PRIVATE src/serve)
+        target_link_libraries(cellShardServeRdsTilesTest PRIVATE cellshard_rds_serve cellshard_client)
+        add_test(NAME cellShardServeRdsTiles COMMAND cellShardServeRdsTilesTest)
+
+        add_executable(cellShardServeRdsReplay bench/serve_rds_replay.cc)
+        target_link_libraries(cellShardServeRdsReplay PRIVATE cellshard_client)
+        add_dependencies(cellShardServeRdsReplay cellshard)
+        if(CELLSHARD_CELLERATOR_BUILD_DIR)
+            set_source_files_properties(bench/serve_rds_replay.cc PROPERTIES
+                CXX_SCAN_FOR_MODULES OFF
+                OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
+                COMPILE_OPTIONS "-fmodule-file=cellerator.rds=${Cellerator_RDS_HOST_BMI}")
+            target_link_libraries(cellShardServeRdsReplay PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
+        else()
+            target_link_libraries(cellShardServeRdsReplay PRIVATE Cellerator::rds)
+        endif()
+        find_program(cellshard_rscript NAMES Rscript)
+        if(cellshard_rscript)
+            execute_process(COMMAND "${cellshard_rscript}" --vanilla -e
+                "quit(status=if(requireNamespace('Matrix', quietly=TRUE)) 0 else 1)"
+                RESULT_VARIABLE cellshard_rds_fixture_available OUTPUT_QUIET ERROR_QUIET)
+            if(cellshard_rds_fixture_available EQUAL 0)
+                set(cellshard_rds_fixture "${CMAKE_CURRENT_BINARY_DIR}/serve-rds-fixture.rds")
+                add_test(NAME cellShardServeRdsFixture COMMAND "${cellshard_rscript}" --vanilla
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/make_serve_rds_fixture.R"
+                    "${cellshard_rds_fixture}")
+                set_tests_properties(cellShardServeRdsFixture PROPERTIES FIXTURES_SETUP serve_rds_fixture)
+                add_test(NAME cellShardServeRds COMMAND cellShardServeRdsTest
+                    "$<TARGET_FILE:cellshard>" "${cellshard_rds_fixture}")
+                set_tests_properties(cellShardServeRds PROPERTIES FIXTURES_REQUIRED serve_rds_fixture TIMEOUT 30)
+            endif()
+        endif()
     endif()
 
     set(cellshard_anndata_fixture_python_status "not-run")
@@ -1436,8 +1517,12 @@ install(DIRECTORY include/
 )
 
 if(TARGET cellshard_client)
-    install(DIRECTORY include/CellShard/serve
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard)
+    install(FILES include/CellShard/serve/client.hh include/CellShard/serve/catalog.hh
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard/serve)
+    if(CELLSHARD_BUILD_RDS_SERVE)
+        install(FILES include/CellShard/serve/rds_client.hh
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/CellShard/serve)
+    endif()
     install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/execution/streaming/source.hh"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Cellerator/execution/streaming)
     install(FILES "${CELLSHARD_CELLERATOR_INCLUDE_ROOT}/Cellerator/memory/status.hh"

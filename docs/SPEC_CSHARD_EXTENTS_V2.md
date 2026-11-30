@@ -4,6 +4,13 @@ The serve daemon uses this little-endian profile as a derived index over one
 read-only optimized bucketed Sliced-ELL CSH5 archive. The legacy CSHARD01
 archive uses its own reader and byte contract.
 
+RDS tiles use the `CSHARD03` profile. It retains the commit slots, source
+binding, directories, checksums, and 16-bit local row IDs described below.
+Each value occupies eight bytes and preserves the original binary64 bits.
+The RDS daemon prepares complete 128-row tiles, including the final shorter
+tile. It retains stored zeros and publishes tiles only after the backing RDS
+has passed full validation.
+
 ## Commit records and catalog
 
 Two 120-byte commit records occupy the starts of separate 4 KiB blocks at

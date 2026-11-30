@@ -12,10 +12,19 @@
 namespace cellshard::serve {
 namespace {
 
-constexpr uint64_t magic = 0x3230445241485343ull; // CSHARD02
+constexpr uint64_t magic16 = 0x3230445241485343ull; // CSHARD02
+constexpr uint64_t magic64 = 0x3330445241485343ull; // CSHARD03
 constexpr uint32_t endian_tag = 0x01020304;
 constexpr uint64_t slot_bytes = 4096, catalog_offset = 2*slot_bytes;
 constexpr uint64_t max_catalog_bytes = 8u << 20;
+
+bool valid_encoding(ExtentEncoding encoding) noexcept {
+    return encoding == ExtentEncoding::binary16 || encoding == ExtentEncoding::binary64;
+}
+
+uint64_t magic(ExtentEncoding encoding) noexcept {
+    return encoding == ExtentEncoding::binary64 ? magic64 : magic16;
+}
 
 struct Commit {
     uint64_t magic, sequence, source[8], catalog_bytes, directory_offset;
@@ -113,11 +122,11 @@ void source_words(const SourceStamp &stamp, uint64_t (&words)[8]) noexcept {
     words[5] = stamp.ctime_sec; words[6] = stamp.ctime_nsec; words[7] = stamp.generation;
 }
 
-Commit make_commit(uint64_t sequence, const uint64_t (&source)[8], size_t catalog_bytes,
+Commit make_commit(ExtentEncoding encoding, uint64_t sequence, const uint64_t (&source)[8], size_t catalog_bytes,
                    uint32_t catalog_crc, uint64_t directory_offset, const ExtentRef *directory,
                    uint32_t count) noexcept {
     Commit slot{};
-    slot.magic = magic;
+    slot.magic = magic(encoding);
     slot.sequence = sequence;
     __builtin_memcpy(slot.source, source, sizeof(slot.source));
     slot.catalog_bytes = catalog_bytes;
@@ -130,8 +139,8 @@ Commit make_commit(uint64_t sequence, const uint64_t (&source)[8], size_t catalo
     return slot;
 }
 
-bool valid_commit(const Commit &commit, uint64_t file_bytes) noexcept {
-    return commit.magic == magic && commit.sequence && commit.endian == endian_tag
+bool valid_commit(const Commit &commit, uint64_t file_bytes, ExtentEncoding encoding) noexcept {
+    return commit.magic == magic(encoding) && commit.sequence && commit.endian == endian_tag
         && !commit.reserved && commit.checksum == checksum(&commit, offsetof(Commit, checksum))
         && commit.catalog_bytes <= max_catalog_bytes
         && commit.directory_offset >= align_tile(catalog_offset + commit.catalog_bytes)
@@ -139,8 +148,9 @@ bool valid_commit(const Commit &commit, uint64_t file_bytes) noexcept {
         && contains(commit.directory_offset, uint64_t(commit.directory_count)*sizeof(ExtentRef), file_bytes);
 }
 
-uint64_t tile_bytes(const ExtentRef &ref) noexcept {
-    return uint64_t(ref.feature_count)*sizeof(ExtentPosting) + uint64_t(ref.entry_count)*4;
+uint64_t tile_bytes(const ExtentRef &ref, ExtentEncoding encoding) noexcept {
+    return uint64_t(ref.feature_count)*sizeof(ExtentPosting)
+        + uint64_t(ref.entry_count)*(sizeof(uint16_t) + size_t(encoding));
 }
 
 bool valid_shape(const ExtentRef &ref) noexcept {
@@ -149,9 +159,9 @@ bool valid_shape(const ExtentRef &ref) noexcept {
         && ref.entry_count <= uint64_t(ref.feature_count)*ref.row_count;
 }
 
-bool valid_ref(const ExtentRef &ref, uint64_t begin, uint64_t end) noexcept {
+bool valid_ref(const ExtentRef &ref, uint64_t begin, uint64_t end, ExtentEncoding encoding) noexcept {
     return valid_shape(ref) && !(ref.file_offset & 63u) && ref.file_offset >= begin
-        && contains(ref.file_offset, tile_bytes(ref), end);
+        && contains(ref.file_offset, tile_bytes(ref, encoding), end);
 }
 
 uint32_t lower(const ExtentRef *directory, uint32_t count, uint64_t first_row) noexcept {
@@ -190,8 +200,8 @@ ExtentStatus ExtentStore::provision(uint64_t quota, uint32_t max_tiles) noexcept
 }
 
 ExtentStatus ExtentStore::open(const char *path, const SourceStamp &source,
-                               uint64_t quota, uint32_t max_tiles) noexcept {
-    if (fd_ >= 0 || !path || !*path) return ExtentStatus::invalid;
+                               uint64_t quota, uint32_t max_tiles, ExtentEncoding encoding) noexcept {
+    if (fd_ >= 0 || !path || !*path || !valid_encoding(encoding)) return ExtentStatus::invalid;
     fd_ = ::open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd_ < 0) return errno == ENOENT ? ExtentStatus::not_found : ExtentStatus::io;
     auto fail = [this](ExtentStatus status) noexcept {
@@ -209,7 +219,7 @@ ExtentStatus ExtentStore::open(const char *path, const SourceStamp &source,
     for (unsigned i = 0; i < 2; ++i)
         valid[i] = contains(i*slot_bytes, sizeof(Commit), file_bytes)
             && read_at(fd_, i*slot_bytes, &slots[i], sizeof(Commit))
-            && valid_commit(slots[i], file_bytes) && ((slots[i].sequence - 1) & 1u) == i;
+            && valid_commit(slots[i], file_bytes, encoding) && ((slots[i].sequence - 1) & 1u) == i;
     if (!valid[0] && !valid[1]) return fail(ExtentStatus::invalid);
 
     source_words(source, source_);
@@ -237,7 +247,7 @@ ExtentStatus ExtentStore::open(const char *path, const SourceStamp &source,
             && checksum(directory_, directory_bytes) == slot.directory_crc;
         for (uint32_t j = 0; matches && j < slot.directory_count; ++j) {
             const auto &ref = directory_[j];
-            matches = valid_ref(ref, align_tile(catalog_offset + slot.catalog_bytes), slot.directory_offset)
+            matches = valid_ref(ref, align_tile(catalog_offset + slot.catalog_bytes), slot.directory_offset, encoding)
                 && (!j || directory_[j - 1].first_row + directory_[j - 1].row_count <= ref.first_row);
         }
         if (!matches) {
@@ -247,6 +257,7 @@ ExtentStatus ExtentStore::open(const char *path, const SourceStamp &source,
         catalog_ = metadata; catalog_bytes_ = metadata_bytes; catalog_crc_ = slot.catalog_crc;
         count_ = slot.directory_count; sequence_ = slot.sequence;
         directory_offset_ = slot.directory_offset; committed_end_ = directory_offset_ + directory_bytes;
+        encoding_ = encoding;
         return ExtentStatus::ok;
     }
     return fail(status);
@@ -254,8 +265,9 @@ ExtentStatus ExtentStore::open(const char *path, const SourceStamp &source,
 
 ExtentStatus ExtentStore::create(const char *path, const SourceStamp &source,
                                  uint64_t quota, uint32_t max_tiles, const void *catalog,
-                                 size_t catalog_bytes) noexcept {
-    if (fd_ >= 0 || !path || !*path || (catalog_bytes && !catalog)) return ExtentStatus::invalid;
+                                 size_t catalog_bytes, ExtentEncoding encoding) noexcept {
+    if (fd_ >= 0 || !path || !*path || (catalog_bytes && !catalog) || !valid_encoding(encoding))
+        return ExtentStatus::invalid;
     if (catalog_bytes > max_catalog_bytes) return ExtentStatus::capacity;
     char temporary[PATH_MAX];
     constexpr char suffix[] = ".tmp.XXXXXX";
@@ -293,7 +305,7 @@ ExtentStatus ExtentStore::create(const char *path, const SourceStamp &source,
     if (flock(fd_, LOCK_EX | LOCK_NB) < 0 || ftruncate(fd_, off_t(end)) < 0
         || !write_at(fd_, catalog_offset, catalog_, catalog_bytes_) || !sync_file(fd_))
         return fail(ExtentStatus::io);
-    const Commit slot = make_commit(1, source_, catalog_bytes_, catalog_crc_, end, nullptr, 0);
+    const Commit slot = make_commit(encoding, 1, source_, catalog_bytes_, catalog_crc_, end, nullptr, 0);
     if (!write_at(fd_, 0, &slot, sizeof(slot)) || !sync_file(fd_)) return fail(ExtentStatus::io);
 
     // Publish a complete initial store without replacing any existing path.
@@ -304,6 +316,7 @@ ExtentStatus ExtentStore::create(const char *path, const SourceStamp &source,
         return ExtentStatus::io;
     }
     committed_end_ = end; directory_offset_ = end; sequence_ = 1;
+    encoding_ = encoding;
     return ExtentStatus::ok;
 }
 
@@ -315,6 +328,7 @@ void ExtentStore::close() noexcept {
     fd_ = -1;
     catalog_ = nullptr; catalog_bytes_ = 0; catalog_crc_ = 0;
     directory_ = nullptr; pending_ = nullptr;
+    encoding_ = ExtentEncoding::binary16;
     committed_end_ = 0; directory_offset_ = 0; pending_end_ = 0; quota_ = 0; sequence_ = 0;
     count_ = 0; pending_count_ = 0; max_tiles_ = 0;
     transaction_ = false; publish_failed_ = false;
@@ -334,7 +348,7 @@ bool ExtentStore::find(uint64_t first_row, ExtentRef *ref) const noexcept {
 
 ExtentStatus ExtentStore::read_directory(const ExtentRef &ref, ExtentPosting *postings,
                                          uint32_t capacity, uint64_t *moved) const noexcept {
-    if (fd_ < 0 || !valid_ref(ref, align_tile(catalog_offset + catalog_bytes_), directory_offset_))
+    if (fd_ < 0 || !valid_ref(ref, align_tile(catalog_offset + catalog_bytes_), directory_offset_, encoding_))
         return ExtentStatus::invalid;
     if (ref.feature_count > capacity) return ExtentStatus::capacity;
     if (ref.feature_count && !postings) return ExtentStatus::invalid;
@@ -354,19 +368,36 @@ ExtentStatus ExtentStore::read_directory(const ExtentRef &ref, ExtentPosting *po
 ExtentStatus ExtentStore::read_posting(const ExtentRef &ref, const ExtentPosting &p,
                                       uint16_t *rows, uint16_t *values, uint32_t capacity,
                                       uint64_t *moved) const noexcept {
-    if (fd_ < 0 || !valid_ref(ref, align_tile(catalog_offset + catalog_bytes_), directory_offset_)
+    if (encoding_ != ExtentEncoding::binary16) return ExtentStatus::invalid;
+    return read_posting_bits(ref, p, rows, values, capacity, moved);
+}
+
+ExtentStatus ExtentStore::read_posting64(const ExtentRef &ref, const ExtentPosting &p,
+                                        uint16_t *rows, uint64_t *values, uint32_t capacity,
+                                        uint64_t *moved) const noexcept {
+    if (encoding_ != ExtentEncoding::binary64) return ExtentStatus::invalid;
+    return read_posting_bits(ref, p, rows, values, capacity, moved);
+}
+
+ExtentStatus ExtentStore::read_posting_bits(const ExtentRef &ref, const ExtentPosting &p,
+                                           uint16_t *rows, void *values, uint32_t capacity,
+                                           uint64_t *moved) const noexcept {
+    if (fd_ < 0 || !valid_ref(ref, align_tile(catalog_offset + catalog_bytes_), directory_offset_, encoding_)
         || !valid_posting(ref, p) || !rows) return ExtentStatus::invalid;
     if (p.count > capacity) return ExtentStatus::capacity;
-    const size_t bytes = size_t(p.count)*sizeof(uint16_t);
-    const uint64_t at = ref.file_offset + uint64_t(ref.feature_count)*sizeof(ExtentPosting)
-        + uint64_t(p.begin)*sizeof(uint16_t);
-    if (!read_at(fd_, at, rows, bytes, moved)) return ExtentStatus::io;
-    if (checksum(rows, bytes) != p.row_crc || !ordered_rows(rows, p.count, ref.row_count))
+    const uint64_t at = ref.file_offset + uint64_t(ref.feature_count)*sizeof(ExtentPosting);
+    const size_t row_bytes = size_t(p.count)*sizeof(uint16_t);
+    if (!read_at(fd_, at + uint64_t(p.begin)*sizeof(uint16_t), rows, row_bytes, moved))
+        return ExtentStatus::io;
+    if (checksum(rows, row_bytes) != p.row_crc || !ordered_rows(rows, p.count, ref.row_count))
         return ExtentStatus::invalid;
     if (values) {
-        if (!read_at(fd_, at + uint64_t(ref.entry_count)*sizeof(uint16_t), values, bytes, moved))
+        const uint64_t value_at = at + uint64_t(ref.entry_count)*sizeof(uint16_t)
+            + uint64_t(p.begin)*size_t(encoding_);
+        const size_t value_bytes = size_t(p.count)*size_t(encoding_);
+        if (!read_at(fd_, value_at, values, value_bytes, moved))
             return ExtentStatus::io;
-        if (checksum(values, bytes) != p.value_crc) return ExtentStatus::invalid;
+        if (checksum(values, value_bytes) != p.value_crc) return ExtentStatus::invalid;
     }
     return ExtentStatus::ok;
 }
@@ -381,13 +412,24 @@ ExtentStatus ExtentStore::begin() noexcept {
 }
 
 ExtentStatus ExtentStore::append(const ExtentTile &tile, uint64_t *moved) noexcept {
+    if (encoding_ != ExtentEncoding::binary16) return ExtentStatus::invalid;
+    return append_tile(tile, moved);
+}
+
+ExtentStatus ExtentStore::append64(const ExtentTile64 &tile, uint64_t *moved) noexcept {
+    if (encoding_ != ExtentEncoding::binary64) return ExtentStatus::invalid;
+    return append_tile(tile, moved);
+}
+
+template<class ValueBits>
+ExtentStatus ExtentStore::append_tile(const BasicExtentTile<ValueBits> &tile, uint64_t *moved) noexcept {
     if (!transaction_) return ExtentStatus::invalid;
     ExtentRef ref{tile.first_row, align_tile(pending_end_), tile.row_count, tile.feature_count,
                   tile.entry_count, 0};
     if (!valid_shape(ref) || (ref.feature_count && !tile.postings)
         || (ref.entry_count && (!tile.rows || !tile.values))) return ExtentStatus::invalid;
     if (pending_count_ == max_tiles_) return ExtentStatus::capacity;
-    const uint64_t data_bytes = tile_bytes(ref);
+    const uint64_t data_bytes = tile_bytes(ref, encoding_);
     const uint64_t directory_bytes = uint64_t(pending_count_ + 1)*sizeof(ExtentRef);
     if (!contains(ref.file_offset, data_bytes, quota_)
         || !contains(align_tile(ref.file_offset + data_bytes), directory_bytes, quota_))
@@ -407,9 +449,9 @@ ExtentStatus ExtentStore::append(const ExtentTile &tile, uint64_t *moved) noexce
             if (!valid_posting(ref, p) || p.begin != begin
                 || (i + j && p.feature <= tile.postings[i + j - 1].feature)
                 || !ordered_rows(tile.rows + begin, p.count, ref.row_count)) return ExtentStatus::invalid;
-            const size_t bytes = size_t(p.count)*sizeof(uint16_t);
-            records[j] = {p.feature, begin, p.count, checksum(tile.rows + begin, bytes),
-                          checksum(tile.values + begin, bytes)};
+            records[j] = {p.feature, begin, p.count,
+                          checksum(tile.rows + begin, size_t(p.count)*sizeof(uint16_t)),
+                          checksum(tile.values + begin, size_t(p.count)*sizeof(ValueBits))};
             begin += p.count;
         }
         const size_t bytes = size_t(n)*sizeof(ExtentPosting);
@@ -420,9 +462,10 @@ ExtentStatus ExtentStore::append(const ExtentTile &tile, uint64_t *moved) noexce
     }
     if (begin != ref.entry_count) return ExtentStatus::invalid;
     const uint64_t data = ref.file_offset + uint64_t(ref.feature_count)*sizeof(ExtentPosting);
-    const size_t half_bytes = size_t(ref.entry_count)*sizeof(uint16_t);
-    if (!write_at(fd_, data, tile.rows, half_bytes, moved)
-        || !write_at(fd_, data + half_bytes, tile.values, half_bytes, moved)) return ExtentStatus::io;
+    const size_t row_bytes = size_t(ref.entry_count)*sizeof(uint16_t);
+    const size_t value_bytes = size_t(ref.entry_count)*sizeof(ValueBits);
+    if (!write_at(fd_, data, tile.rows, row_bytes, moved)
+        || !write_at(fd_, data + row_bytes, tile.values, value_bytes, moved)) return ExtentStatus::io;
 
     ref.directory_crc = ~crc;
     if (pos < pending_count_)
@@ -443,7 +486,7 @@ ExtentStatus ExtentStore::commit(uint64_t *moved) noexcept {
     const size_t bytes = size_t(pending_count_)*sizeof(ExtentRef);
     if (!write_at(fd_, at, pending_, bytes, moved) || !sync_file(fd_)) return ExtentStatus::io;
 
-    const Commit slot = make_commit(sequence_ + 1, source_, catalog_bytes_, catalog_crc_, at,
+    const Commit slot = make_commit(encoding_, sequence_ + 1, source_, catalog_bytes_, catalog_crc_, at,
                                     pending_, pending_count_);
     if (!write_at(fd_, (sequence_ & 1u)*slot_bytes, &slot, sizeof(slot), moved) || !sync_file(fd_)) {
         // Reopen to determine which slot survived a publication I/O error.

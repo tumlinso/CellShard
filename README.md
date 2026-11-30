@@ -104,6 +104,40 @@ new extents.
 See the [appendable extent contract](docs/SPEC_CSHARD_EXTENTS_V2.md) for source
 binding, recovery, and byte accounting.
 
+### RDS inputs and training packs
+
+Build the host Cellerator RDS component with `CELLERATOR_ENABLE_RDS=ON` and
+enable `CELLSHARD_BUILD_RDS_SERVE` when configuring CellShard. The standalone
+host build can use `CELLSHARD_CELLERATOR_BUILD_DIR` to consume the reader and
+module interface from that producer build.
+
+Write one source per line in a TSV manifest. Each line contains a numeric
+dataset ID and an absolute path to a gzip `Matrix::dgCMatrix` RDS file.
+
+```sh
+cellshard serve --manifest inputs.tsv --cache-dir ./cellshard-cache --socket ./cellshard.sock
+```
+
+`RdsClient` describes a dataset and its source generation, sizes and reads
+multi-file packs into caller-owned FP64 CSR storage, and accepts the upcoming
+packs already sampled by Cellerator. Cells use dataset IDs and file-local row
+numbers. The daemon can reorder physical reads and returns packs in their
+requested order. Multi-file packs require matching ordered feature IDs.
+`RdsRangeReader` binds a single dataset and panel to a
+Cellerator `FetchSource`.
+
+The default lookahead is two packs. Use `--lookahead 0` for demand-only reads,
+`--extent-cache-mib 0` for seek-index-only serving, or `--full-index-first` to
+wait for whole-file validation before serving. An early reply verifies the
+requested slice while the remaining file validation is pending. The reply
+reports that distinction. Published indexes and FP64 caches depend on the
+source generation.
+
+Supply the client with the absolute CellShard executable path, manifest, and
+cache directory to enable native subprocess fallback. A one-shot reader
+finishes the index for a cold source so separate sizing and reading calls can
+reuse it. Transport and overall request deadlines are client options.
+
 ## Source Layout
 
 CellShard is mainly a header-first C++/CUDA library. Public reusable surfaces live under `include/CellShard/`, while implementation files live under `src/`, `export/`, and `python/`.

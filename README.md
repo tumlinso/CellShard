@@ -106,10 +106,11 @@ binding, recovery, and byte accounting.
 
 ### RDS inputs and training packs
 
-Build the host Cellerator RDS component with `CELLERATOR_ENABLE_RDS=ON` and
-enable `CELLSHARD_BUILD_RDS_SERVE` when configuring CellShard. The standalone
-host build can use `CELLSHARD_CELLERATOR_BUILD_DIR` to consume the reader and
-module interface from that producer build.
+Build Cellerator with `CELLERATOR_ENABLE_IO=ON` and
+`CELLERATOR_IO_ENABLE_RDS=ON`, then configure CellShard with
+`CELLSHARD_BUILD_RDS_SERVE=ON`. CellShard links the installed `Cellerator::io`
+target. To use a compatible host producer build directly, set
+`CELLSHARD_CELLERATOR_BUILD_DIR` to its build directory.
 
 Write one source per line in a TSV manifest. Each line contains a numeric
 dataset ID and an absolute path to a gzip `Matrix::dgCMatrix` RDS file.
@@ -141,8 +142,8 @@ reuse it. Transport and overall request deadlines are client options.
 ### Preloaded matrices
 
 Configure the Linux host build with `CELLSHARD_BUILD_PRELOADED_SERVE=ON`
-and point CMake at an installed `Cellerator::io` package. Select the input
-providers when building Cellerator.
+and point CMake at a Cellerator installation with the `io` component. Select
+the input providers when building Cellerator.
 
 ```sh
 cellshard serve-preloaded --mex ./filtered_feature_bc_matrix \

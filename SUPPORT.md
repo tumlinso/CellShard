@@ -74,10 +74,13 @@ CellShard `0.1.x` is intentionally narrow.
 ## Support Notes
 
 - CPU-only builds are supported for inspect/materialize portability and packaging smoke checks, not for the normal high-throughput runtime path.
+- `CELLSHARD_BUILD_RDS_SERVE=ON` uses Cellerator I/O with its RDS provider enabled.
+  The host build accepts an installed `Cellerator::io` target or a compatible
+  precompiled producer selected by `CELLSHARD_CELLERATOR_BUILD_DIR`.
 - `CELLSHARD_BUILD_PRELOADED_SERVE=ON` adds `cellshard serve-preloaded` and
   the preloaded client in `CellShard::client` to the Linux host build. The
-  server uses the providers available in the installed `Cellerator::io`
-  package. The client uses installed Cellerator headers and fills caller-owned
+  server uses the providers available in Cellerator's installed `io`
+  component. The client uses installed Cellerator headers and fills caller-owned
   host buffers with native matrix blocks and available axis tables.
 - CUDA-enabled release validation should use the same host/toolchain class as the main CellShard development environment.
 - `CellShard::anndata_ingest` is a compiled host API and builds without CUDA. Its sparse reader exposes CSR/CSC chunks and metadata from backed H5AD sources through the required native `anndatapp` module dependency.

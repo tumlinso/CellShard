@@ -23,7 +23,7 @@ import cellerator.io.rds;
 namespace cellshard::serve {
 namespace {
 
-namespace rds = cellerator::rds;
+namespace rds = cellerator::io::rds;
 namespace mem = cellerator::memory;
 constexpr mem::placement host{mem::domain::host};
 constexpr size_t max_sources = 256, max_lookahead = 4;

@@ -31,7 +31,7 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace cs = cellshard::serve;
-namespace rds = cellerator::rds;
+namespace rds = cellerator::io::rds;
 using Clock = std::chrono::steady_clock;
 using cs::RdsOperation;
 using cs::RdsStatus;

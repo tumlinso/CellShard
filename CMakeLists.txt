@@ -729,8 +729,9 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
         )
         target_link_libraries(cellshard_rds_serve PRIVATE cellshard_serve cellshard_client Threads::Threads)
         if(CELLSHARD_CELLERATOR_BUILD_DIR)
-            include("${CELLSHARD_CELLERATOR_BUILD_DIR}/CelleratorRdsHost.cmake")
-            if(NOT Cellerator_RDS_HOST_SOURCE_DIR STREQUAL CELLSHARD_CELLERATOR_SOURCE_DIR
+            include("${CELLSHARD_CELLERATOR_BUILD_DIR}/CelleratorRdsHost.cmake" OPTIONAL)
+            if(NOT Cellerator_RDS_HOST_FORMAT STREQUAL "1"
+               OR NOT Cellerator_RDS_HOST_SOURCE_DIR STREQUAL CELLSHARD_CELLERATOR_SOURCE_DIR
                OR NOT Cellerator_RDS_HOST_COMPILER STREQUAL CMAKE_CXX_COMPILER
                OR NOT Cellerator_RDS_HOST_VERSION STREQUAL CMAKE_CXX_COMPILER_VERSION
                OR NOT Cellerator_RDS_HOST_CONFIG STREQUAL CMAKE_BUILD_TYPE
@@ -738,7 +739,8 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
                OR NOT "${Cellerator_RDS_HOST_CONFIG_FLAGS}" STREQUAL "${CMAKE_CXX_FLAGS_${_cellshard_config}}"
                OR NOT EXISTS "${Cellerator_RDS_HOST_BMI}"
                OR NOT EXISTS "${Cellerator_RDS_HOST_LIBRARY}")
-                message(FATAL_ERROR "Build a compatible Cellerator RDS target with CELLERATOR_ENABLE_RDS=ON first.")
+                message(FATAL_ERROR
+                    "Build a compatible Cellerator I/O archive with CELLERATOR_ENABLE_IO=ON and CELLERATOR_IO_ENABLE_RDS=ON first.")
             endif()
             find_package(ZLIB REQUIRED)
             set_source_files_properties(src/serve/rds_engine.cc PROPERTIES
@@ -747,8 +749,11 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
                 COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
             target_link_libraries(cellshard_rds_serve PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
         else()
-            find_package(Cellerator CONFIG REQUIRED COMPONENTS rds)
-            target_link_libraries(cellshard_rds_serve PRIVATE Cellerator::rds)
+            find_package(Cellerator CONFIG REQUIRED COMPONENTS io)
+            if(NOT Cellerator_IO_HAS_RDS)
+                message(FATAL_ERROR "RDS serving requires Cellerator I/O built with CELLERATOR_IO_ENABLE_RDS=ON.")
+            endif()
+            target_link_libraries(cellshard_rds_serve PRIVATE Cellerator::io)
         endif()
         target_link_libraries(cellshard PRIVATE cellshard_rds_serve)
         target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_RDS_SERVE_APP=1)
@@ -841,7 +846,7 @@ if(CELLSHARD_BUILD_TESTS)
                 COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
             target_link_libraries(cellShardServeRdsReplay PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
         else()
-            target_link_libraries(cellShardServeRdsReplay PRIVATE Cellerator::rds)
+            target_link_libraries(cellShardServeRdsReplay PRIVATE Cellerator::io)
         endif()
         find_program(cellshard_rscript NAMES Rscript)
         if(cellshard_rscript)

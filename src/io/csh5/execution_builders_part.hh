@@ -448,8 +448,8 @@ inline std::size_t sliced_ell_device_bytes(const ::cellerator::tensor::base::sli
     const std::size_t total_slots = src != 0 ? (std::size_t) ::cellerator::tensor::base::total_slots(src) : 0u;
     const std::size_t col_offset = device::align_up_bytes(slot_offsets_offset + slot_offsets_bytes, alignof(unsigned int));
     const std::size_t col_bytes = total_slots * sizeof(unsigned int);
-    const std::size_t val_offset = device::align_up_bytes(col_offset + col_bytes, alignof(__half));
-    const std::size_t val_bytes = total_slots * sizeof(__half);
+    const std::size_t val_offset = device::align_up_bytes(col_offset + col_bytes, alignof(::cellerator::real::f16_t));
+    const std::size_t val_bytes = total_slots * sizeof(::cellerator::real::f16_t);
     const std::size_t payload_offset = device::align_up_bytes(sizeof(::cellerator::tensor::base::device::SlicedEllView), alignof(unsigned int));
     return payload_offset + val_offset + val_bytes;
 }
@@ -670,7 +670,7 @@ inline int build_shard_column_maps(::cellerator::tensor::base::blocked_ell *cons
                         const std::size_t offset =
                             (std::size_t) (row_block * block_size + row_in_block) * part->ell_cols
                             + (std::size_t) slot * block_size + col_in_block;
-                        if (__half2float(part->val[offset]) != 0.0f) {
+                        if (::cellerator::real::load_f16_storage(part->val[offset]) != 0.0f) {
                             seen = true;
                             break;
                         }
@@ -735,7 +735,7 @@ inline int blocked_ell_to_canonical_coo(const ::cellerator::tensor::base::blocke
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const real::storage_t value =
                     part->val[(std::size_t) row * part->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                if (__half2float(value) == 0.0f || col >= part->cols) continue;
+                if (::cellerator::real::load_f16_storage(value) == 0.0f || col >= part->cols) continue;
                 ++actual_nnz;
             }
         }
@@ -751,7 +751,7 @@ inline int blocked_ell_to_canonical_coo(const ::cellerator::tensor::base::blocke
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const real::storage_t value =
                     part->val[(std::size_t) row * part->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                if (__half2float(value) == 0.0f || col >= part->cols) continue;
+                if (::cellerator::real::load_f16_storage(value) == 0.0f || col >= part->cols) continue;
                 out->rowIdx[emitted] = row;
                 out->colIdx[emitted] = col;
                 out->val[emitted] = value;
@@ -960,7 +960,7 @@ inline int bucketed_partition_to_canonical_coo(const bucketed_blocked_ell_partit
                     const std::uint32_t exec_col = (std::uint32_t) block_col * block_size + col_in_block;
                     const real::storage_t value =
                         seg->val[(std::size_t) row * seg->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                    if (__half2float(value) == 0.0f || exec_col >= part->cols) continue;
+                    if (::cellerator::real::load_f16_storage(value) == 0.0f || exec_col >= part->cols) continue;
                     ++actual_nnz;
                 }
             }
@@ -983,7 +983,7 @@ inline int bucketed_partition_to_canonical_coo(const bucketed_blocked_ell_partit
                     const std::uint32_t exec_col = (std::uint32_t) block_col * block_size + col_in_block;
                     const real::storage_t value =
                         seg->val[(std::size_t) row * seg->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                    if (__half2float(value) == 0.0f || exec_col >= part->cols) continue;
+                    if (::cellerator::real::load_f16_storage(value) == 0.0f || exec_col >= part->cols) continue;
                     out->rowIdx[emitted] = canonical_row;
                     out->colIdx[emitted] = exec_to_canonical_cols != 0 ? exec_to_canonical_cols[exec_col] : exec_col;
                     out->val[emitted] = value;

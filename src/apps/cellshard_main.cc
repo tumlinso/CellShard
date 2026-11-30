@@ -6,6 +6,12 @@
 #include <stdexcept>
 #include <string>
 
+#if defined(CELLSHARD_IMPORT_CELLERATOR)
+import cellerator;
+#else
+#include <Cellerator/tensor/base/compressed.hh>
+#endif
+
 namespace csc = ::cellshard::cshard;
 
 #if CELLSHARD_BUILD_INGEST_APP
@@ -78,15 +84,23 @@ int cshard_main(int argc, char **argv) {
         }
         csc::cshard_file file = csc::cshard_file::open(argv[2]);
         const auto csr = file.read_rows(start, count);
-        std::printf("rows: %llu\n", (unsigned long long) csr.rows);
-        std::printf("cols: %llu\n", (unsigned long long) csr.cols);
-        std::printf("nnz: %zu\n", csr.data.size());
+        using namespace ::cellerator::tensor::base;
+        const CompressedView<std::int64_t, const float> view{
+            {csr.rows, csr.cols, csr.data.size(), CompressedAxis::row, csr.indptr.data(),
+             csr.indices.data()}, csr.data.data()};
+        const auto &structure = view.structure;
+        std::printf("rows: %llu\n", (unsigned long long) structure.rows);
+        std::printf("cols: %llu\n", (unsigned long long) structure.cols);
+        std::printf("nnz: %llu\n", (unsigned long long) structure.nnz);
         std::printf("indptr:");
-        for (std::int64_t value : csr.indptr) std::printf(" %lld", (long long) value);
+        for (std::size_t i = 0; i < csr.indptr.size(); ++i)
+            std::printf(" %lld", (long long) structure.major_ptr[i]);
         std::printf("\nindices:");
-        for (std::int64_t value : csr.indices) std::printf(" %lld", (long long) value);
+        for (std::size_t i = 0; i < structure.nnz; ++i)
+            std::printf(" %lld", (long long) structure.minor_idx[i]);
         std::printf("\ndata:");
-        for (float value : csr.data) std::printf(" %.8g", (double) value);
+        for (std::size_t i = 0; i < structure.nnz; ++i)
+            std::printf(" %.8g", (double) view.values[i]);
         std::printf("\n");
         return 0;
     }

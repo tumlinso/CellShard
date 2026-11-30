@@ -128,7 +128,57 @@ option(CELLSHARD_ENABLE_CUDA_LINEINFO "Emit CUDA line mapping for Nsight profili
 option(CELLSHARD_ENABLE_CELLERATOR_QUANTIZED "Build quantized storage plumbing against Cellerator's quantized format ABI." ON)
 set(CELLSHARD_CELLERATOR_SOURCE_DIR "" CACHE PATH
     "Local Cellerator source tree used by CellShard.")
+set(CELLSHARD_CELLERATOR_BUILD_DIR "" CACHE PATH
+    "Build directory containing Cellerator's compiled host modules.")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(CELLSHARD_CELLERATOR_BUILD_DIR)
+    if(CELLSHARD_ENABLE_CUDA OR NOT CELLSHARD_BUILD_APPS OR NOT CELLSHARD_BUILD_EXPORT)
+        message(FATAL_ERROR "CELLSHARD_CELLERATOR_BUILD_DIR requires the CPU cellshard executable.")
+    endif()
+    set(_host_modules "${CELLSHARD_CELLERATOR_BUILD_DIR}/CelleratorHostModules.cmake")
+    if(NOT EXISTS "${_host_modules}")
+        message(FATAL_ERROR
+            "Missing ${_host_modules}. Configure Cellerator with Clang/Ninja, "
+            "CELLERATOR_ENABLE_CUDA=OFF and CELLERATOR_ENABLE_MODULES=ON, then build cellerator_module.")
+    endif()
+    include("${_host_modules}")
+    set(_cellshard_target "${CMAKE_CXX_COMPILER_TARGET}")
+    if(NOT _cellshard_target)
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -dumpmachine
+            OUTPUT_VARIABLE _cellshard_target OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" _cellshard_config)
+    if(NOT Cellerator_HOST_MODULE_FORMAT STREQUAL "1"
+       OR NOT Cellerator_HOST_MODULE_CLANG_VERSION STREQUAL CMAKE_CXX_COMPILER_VERSION
+       OR NOT Cellerator_HOST_MODULE_TARGET STREQUAL _cellshard_target
+       OR NOT Cellerator_HOST_MODULE_CONFIG STREQUAL CMAKE_BUILD_TYPE
+       OR NOT Cellerator_HOST_MODULE_CXX_STANDARD STREQUAL "20"
+       OR NOT Cellerator_HOST_MODULE_CXX_FLAGS STREQUAL CMAKE_CXX_FLAGS
+       OR NOT "${Cellerator_HOST_MODULE_CONFIG_FLAGS}" STREQUAL "${CMAKE_CXX_FLAGS_${_cellshard_config}}"
+       OR NOT CMAKE_CXX_STANDARD STREQUAL "20")
+        message(FATAL_ERROR
+            "Incompatible Cellerator host modules at ${_host_modules}. "
+            "Use the same Clang version, target, build type, C++20 and C++ flags in both builds.")
+    endif()
+    foreach(_artifact IN ITEMS "${Cellerator_HOST_MODULE_PRIMARY}" "${Cellerator_HOST_MODULE_TENSOR}"
+                                ${Cellerator_HOST_MODULE_LIBRARIES})
+        if(NOT EXISTS "${_artifact}")
+            message(FATAL_ERROR
+                "Missing Cellerator host module artifact '${_artifact}'. Run "
+                "cmake --build \"${CELLSHARD_CELLERATOR_BUILD_DIR}\" --target cellerator_module first.")
+        endif()
+    endforeach()
+    file(REAL_PATH "${Cellerator_HOST_MODULE_SOURCE_DIR}" _producer_source)
+    if(CELLSHARD_CELLERATOR_SOURCE_DIR)
+        file(REAL_PATH "${CELLSHARD_CELLERATOR_SOURCE_DIR}" _consumer_source)
+        if(NOT _producer_source STREQUAL _consumer_source)
+            message(FATAL_ERROR "CellShard source headers must come from the Cellerator module producer at '${_producer_source}'.")
+        endif()
+    endif()
+    set(CELLSHARD_CELLERATOR_SOURCE_DIR "${_producer_source}")
+endif()
 
 if(CELLSHARD_ENABLE_CUDA AND NOT TARGET CUDA::cudart)
     find_package(CUDAToolkit REQUIRED)
@@ -230,10 +280,8 @@ function(cellshard_enable_perf target)
         target_compile_options(${target} PRIVATE
             $<$<COMPILE_LANGUAGE:CUDA>:${cellshard_cuda_perf_flags}>
         )
+        set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE YES)
     endif()
-    set_target_properties(${target} PROPERTIES
-        INTERPROCEDURAL_OPTIMIZATION_RELEASE YES
-    )
 endfunction()
 
 function(cellshard_assert_no_torch_dependency target)
@@ -634,6 +682,18 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
     target_link_libraries(cellshard PRIVATE
         cellshard_export
     )
+    if(CELLSHARD_CELLERATOR_BUILD_DIR)
+        # The separate producer already built these interfaces. Let Clang
+        # load those BMIs directly from the CLI translation unit.
+        set_source_files_properties(src/apps/cellshard_main.cc PROPERTIES
+            CXX_SCAN_FOR_MODULES OFF
+            OBJECT_DEPENDS "${Cellerator_HOST_MODULE_PRIMARY};${Cellerator_HOST_MODULE_TENSOR}")
+        target_compile_options(cellshard PRIVATE
+            "-fmodule-file=cellerator=${Cellerator_HOST_MODULE_PRIMARY}"
+            "-fmodule-file=cellerator:tensor=${Cellerator_HOST_MODULE_TENSOR}")
+        target_compile_definitions(cellshard PRIVATE CELLSHARD_IMPORT_CELLERATOR=1)
+        target_link_libraries(cellshard PRIVATE ${Cellerator_HOST_MODULE_LIBRARIES})
+    endif()
     if(CELLSHARD_BUILD_INGEST)
         target_link_libraries(cellshard PRIVATE cellshard_ingest)
         target_compile_definitions(cellshard PRIVATE CELLSHARD_BUILD_INGEST_APP=1)
@@ -1068,6 +1128,16 @@ if(CELLSHARD_BUILD_TESTS AND CELLSHARD_BUILD_EXPORT)
         CXX_STANDARD ${CMAKE_CXX_STANDARD}
         CXX_STANDARD_REQUIRED YES
     )
+    enable_testing()
+    add_test(NAME cellShardCshard COMMAND cellShardCshardTest)
+    if(TARGET cellshard)
+        add_test(NAME cellShardCshardCli
+            COMMAND "${CMAKE_COMMAND}"
+                "-Dcli=$<TARGET_FILE:cellshard>"
+                "-Dfixture_writer=$<TARGET_FILE:cellShardCshardTest>"
+                "-Dfixture=${CMAKE_CURRENT_BINARY_DIR}/cshard-cli-smoke.cshard"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cshard_cli_smoke.cmake")
+    endif()
 
     if(CELLSHARD_BUILD_INGEST)
         add_library(cellShardDatasetIngestCompileTest OBJECT

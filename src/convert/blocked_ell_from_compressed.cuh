@@ -329,8 +329,8 @@ inline int blocked_ell_from_compressed(const ::cellshard::compressed *src, unsig
                 const types::u32 col_in_block = src->minorIdx[i] % block_size;
                 real::storage_t *dst_value =
                     dst->val + (std::size_t) row * dst->ell_cols + (std::size_t) slot * block_size + col_in_block;
-                const float prev = __half2float(*dst_value);
-                const float next = __half2float(src->val[i]);
+                const float prev = ::cellerator::real::load_f16_storage(*dst_value);
+                const float next = ::cellerator::real::load_f16_storage(src->val[i]);
                 if (prev == 0.0f && next != 0.0f) {
                     ++actual_nnz;
                 } else if (prev != 0.0f && next == 0.0f) {
@@ -431,8 +431,8 @@ inline int blocked_ell_from_coo(
 
         real::storage_t *dst_value =
             dst->val + (std::size_t) row * dst->ell_cols + (std::size_t) slot * block_size + col_in_block;
-        const float prev = __half2float(*dst_value);
-        const float next = __half2float(src->val[i]);
+        const float prev = ::cellerator::real::load_f16_storage(*dst_value);
+        const float next = ::cellerator::real::load_f16_storage(src->val[i]);
         if (prev == 0.0f && next != 0.0f) {
             ++actual_nnz;
         } else if (prev != 0.0f && next == 0.0f) {

@@ -201,8 +201,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::dense *src, parti
     ::cellshard::device::DenseView host;
     const std::size_t count = (std::size_t) src->rows * (std::size_t) src->cols;
     const std::size_t view_offset = 0;
-    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(__half));
-    const std::size_t total_bytes = val_offset + count * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + count * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -217,8 +217,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::dense *src, parti
     if (count != 0) {
         err = cudaMalloc((void **) &storage, total_bytes);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpy(host.val, src->val, count * sizeof(__half), cudaMemcpyHostToDevice);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpy(host.val, src->val, count * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
     } else {
         err = cudaMalloc((void **) &storage, sizeof(::cellshard::device::DenseView));
@@ -249,8 +249,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::dense *src,
     ::cellshard::device::DenseView host;
     const std::size_t count = (std::size_t) src->rows * (std::size_t) src->cols;
     const std::size_t view_offset = 0;
-    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(__half));
-    const std::size_t total_bytes = val_offset + count * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + count * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -265,8 +265,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::dense *src,
     if (count != 0) {
         err = cudaMalloc((void **) &storage, total_bytes);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpyAsync(host.val, src->val, count * sizeof(__half), cudaMemcpyHostToDevice, stream);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpyAsync(host.val, src->val, count * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
     } else {
         err = cudaMalloc((void **) &storage, sizeof(::cellshard::device::DenseView));
@@ -300,8 +300,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::compressed *src, 
     const std::size_t view_offset = 0;
     const std::size_t major_offset = align_up_bytes(sizeof(::cellshard::device::CompressedView), alignof(unsigned int));
     const std::size_t minor_offset = align_up_bytes(major_offset + ptr_count * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -326,8 +326,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::compressed *src, 
         host.minor_idx = (unsigned int *) (storage + minor_offset);
         err = cudaMemcpy(host.minor_idx, src->minorIdx, src->nnz * sizeof(unsigned int), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpy(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice);
@@ -358,8 +358,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::compressed 
     const std::size_t view_offset = 0;
     const std::size_t major_offset = align_up_bytes(sizeof(::cellshard::device::CompressedView), alignof(unsigned int));
     const std::size_t minor_offset = align_up_bytes(major_offset + ptr_count * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -384,8 +384,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::compressed 
         host.minor_idx = (unsigned int *) (storage + minor_offset);
         err = cudaMemcpyAsync(host.minor_idx, src->minorIdx, src->nnz * sizeof(unsigned int), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice, stream);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpyAsync(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice, stream);
@@ -413,8 +413,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::bl
     const std::size_t idx_count = row_blocks * ell_width;
     const std::size_t view_offset = 0;
     const std::size_t idx_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::BlockedEllView), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(idx_offset + idx_count * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(idx_offset + idx_count * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -435,8 +435,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::bl
         if (err != cudaSuccess) goto fail;
     }
     if (src->rows != 0u && src->ell_cols != 0u) {
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpy(host.val, src->val, (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(__half), cudaMemcpyHostToDevice);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpy(host.val, src->val, (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpy(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice);
@@ -465,8 +465,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
     const std::size_t idx_count = row_blocks * ell_width;
     const std::size_t view_offset = 0;
     const std::size_t idx_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::BlockedEllView), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(idx_offset + idx_count * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(idx_offset + idx_count * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -487,8 +487,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
         if (err != cudaSuccess) goto fail;
     }
     if (src->rows != 0u && src->ell_cols != 0u) {
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpyAsync(host.val, src->val, (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(__half), cudaMemcpyHostToDevice, stream);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpyAsync(host.val, src->val, (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpyAsync(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice, stream);
@@ -519,8 +519,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::sl
     const std::size_t total_slots = src != 0 ? (std::size_t) ::cellerator::tensor::base::total_slots(src) : 0u;
     const std::size_t col_offset = align_up_bytes(slot_offsets_offset + slot_offsets_bytes, alignof(unsigned int));
     const std::size_t col_bytes = total_slots * sizeof(unsigned int);
-    const std::size_t val_offset = align_up_bytes(col_offset + col_bytes, alignof(__half));
-    const std::size_t val_bytes = total_slots * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(col_offset + col_bytes, alignof(::cellerator::real::f16_t));
+    const std::size_t val_bytes = total_slots * sizeof(::cellerator::real::f16_t);
     const std::size_t view_offset = 0u;
     const std::size_t payload_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::SlicedEllView), alignof(unsigned int));
     const std::size_t payload_bytes = val_offset + val_bytes;
@@ -583,7 +583,7 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::sl
         host.slice_row_offsets = src->slice_row_offsets != 0 ? (unsigned int *) payload : 0;
         host.slice_widths = src->slice_widths != 0 ? (unsigned int *) (payload + widths_offset) : 0;
         host.col_idx = src->col_idx != 0 ? (unsigned int *) (payload + col_offset) : 0;
-        host.val = src->val != 0 ? (__half *) (payload + val_offset) : 0;
+        host.val = src->val != 0 ? (::cellerator::real::f16_t *) (payload + val_offset) : 0;
     }
 
     err = cudaMemcpy(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice);
@@ -619,8 +619,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
     const std::size_t total_slots = src != 0 ? (std::size_t) ::cellerator::tensor::base::total_slots(src) : 0u;
     const std::size_t col_offset = align_up_bytes(slot_offsets_offset + slot_offsets_bytes, alignof(unsigned int));
     const std::size_t col_bytes = total_slots * sizeof(unsigned int);
-    const std::size_t val_offset = align_up_bytes(col_offset + col_bytes, alignof(__half));
-    const std::size_t val_bytes = total_slots * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(col_offset + col_bytes, alignof(::cellerator::real::f16_t));
+    const std::size_t val_bytes = total_slots * sizeof(::cellerator::real::f16_t);
     const std::size_t view_offset = 0u;
     const std::size_t payload_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::SlicedEllView), alignof(unsigned int));
     const std::size_t payload_bytes = val_offset + val_bytes;
@@ -683,7 +683,7 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
         host.slice_row_offsets = src->slice_row_offsets != 0 ? (unsigned int *) payload : 0;
         host.slice_widths = src->slice_widths != 0 ? (unsigned int *) (payload + widths_offset) : 0;
         host.col_idx = src->col_idx != 0 ? (unsigned int *) (payload + col_offset) : 0;
-        host.val = src->val != 0 ? (__half *) (payload + val_offset) : 0;
+        host.val = src->val != 0 ? (::cellerator::real::f16_t *) (payload + val_offset) : 0;
     }
 
     err = cudaMemcpyAsync(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice, stream);
@@ -714,8 +714,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::triplet *src, par
     const std::size_t view_offset = 0;
     const std::size_t row_offset = align_up_bytes(sizeof(::cellshard::device::TripletView), alignof(unsigned int));
     const std::size_t col_offset = align_up_bytes(row_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -736,8 +736,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellshard::triplet *src, par
         host.colIdx = (unsigned int *) (storage + col_offset);
         err = cudaMemcpy(host.colIdx, src->colIdx, src->nnz * sizeof(unsigned int), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpy(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice);
@@ -767,8 +767,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::triplet *sr
     const std::size_t view_offset = 0;
     const std::size_t row_offset = align_up_bytes(sizeof(::cellshard::device::TripletView), alignof(unsigned int));
     const std::size_t col_offset = align_up_bytes(row_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -789,8 +789,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellshard::triplet *sr
         host.colIdx = (unsigned int *) (storage + col_offset);
         err = cudaMemcpyAsync(host.colIdx, src->colIdx, src->nnz * sizeof(unsigned int), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice, stream);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpyAsync(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice, stream);
@@ -817,8 +817,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::di
     ::cellerator::tensor::base::device::DiaView host;
     const std::size_t view_offset = 0;
     const std::size_t offsets_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::DiaView), alignof(int));
-    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) src->num_diagonals * sizeof(int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) src->num_diagonals * sizeof(int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -838,8 +838,8 @@ __host__ __forceinline__ cudaError_t upload(const ::cellerator::tensor::base::di
         if (err != cudaSuccess) goto fail;
     }
     if (src->nnz != 0) {
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpy(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpy(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice);
@@ -867,8 +867,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
     ::cellerator::tensor::base::device::DiaView host;
     const std::size_t view_offset = 0;
     const std::size_t offsets_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::DiaView), alignof(int));
-    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) src->num_diagonals * sizeof(int), alignof(__half));
-    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) src->num_diagonals * sizeof(int), alignof(::cellerator::real::f16_t));
+    const std::size_t total_bytes = val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
     char *storage = 0;
     cudaError_t err = cudaSuccess;
 
@@ -888,8 +888,8 @@ __host__ __forceinline__ cudaError_t upload_async(const ::cellerator::tensor::ba
         if (err != cudaSuccess) goto fail;
     }
     if (src->nnz != 0) {
-        host.val = (__half *) (storage + val_offset);
-        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(__half), cudaMemcpyHostToDevice, stream);
+        host.val = (::cellerator::real::f16_t *) (storage + val_offset);
+        err = cudaMemcpyAsync(host.val, src->val, src->nnz * sizeof(::cellerator::real::f16_t), cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;
     }
     err = cudaMemcpyAsync(storage + view_offset, &host, sizeof(host), cudaMemcpyHostToDevice, stream);
@@ -1002,16 +1002,16 @@ __host__ __forceinline__ cudaError_t upload_partition_current_device_async(shard
 // not disk bytes and not host bytes. Use them when balancing shard ownership
 // across GPUs.
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellshard::dense > *view, unsigned long partId) {
-    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(__half));
-    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(sizeof(::cellshard::device::DenseView), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellshard::compressed > *view, unsigned long partId) {
     const unsigned long ptr_dim = view->partition_aux[partId] == ::cellshard::compressed_by_col ? view->cols : view->partition_rows[partId];
     const std::size_t major_offset = align_up_bytes(sizeof(::cellshard::device::CompressedView), alignof(unsigned int));
     const std::size_t minor_offset = align_up_bytes(major_offset + (std::size_t) (ptr_dim + 1) * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) view->partition_nnz[partId] * sizeof(unsigned int), alignof(__half));
-    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) view->partition_nnz[partId] * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellerator::tensor::base::blocked_ell > *view, unsigned long partId) {
@@ -1019,8 +1019,8 @@ __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::s
     const types::u32 block_size = ::cellerator::tensor::base::unpack_blocked_ell_block_size(aux);
     const unsigned long ell_width = ::cellerator::tensor::base::unpack_blocked_ell_ell_width(aux);
     const std::size_t idx_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::BlockedEllView), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(idx_offset + ((std::size_t) ((view->partition_rows[partId] + block_size - 1u) / block_size) * ell_width * sizeof(unsigned int)), alignof(__half));
-    return val_offset + (std::size_t) view->partition_rows[partId] * (std::size_t) (ell_width * block_size) * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(idx_offset + ((std::size_t) ((view->partition_rows[partId] + block_size - 1u) / block_size) * ell_width * sizeof(unsigned int)), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) view->partition_rows[partId] * (std::size_t) (ell_width * block_size) * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellerator::tensor::base::sliced_ell > *view, unsigned long partId) {
@@ -1030,7 +1030,7 @@ __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::s
         + (std::size_t) (::cellerator::tensor::base::unpack_sliced_ell_slice_count(aux) + 1u) * sizeof(unsigned int)
         + (std::size_t) ::cellerator::tensor::base::unpack_sliced_ell_slice_count(aux) * sizeof(unsigned int)
         + (std::size_t) ::cellerator::tensor::base::unpack_sliced_ell_total_slots(aux) * sizeof(unsigned int)
-        + (std::size_t) ::cellerator::tensor::base::unpack_sliced_ell_total_slots(aux) * sizeof(__half);
+        + (std::size_t) ::cellerator::tensor::base::unpack_sliced_ell_total_slots(aux) * sizeof(::cellerator::real::f16_t);
     const std::size_t payload_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::SlicedEllView), alignof(unsigned int));
     return payload_offset + payload_bytes;
 }
@@ -1038,14 +1038,14 @@ __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::s
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellshard::triplet > *view, unsigned long partId) {
     const std::size_t row_offset = align_up_bytes(sizeof(::cellshard::device::TripletView), alignof(unsigned int));
     const std::size_t col_offset = align_up_bytes(row_offset + (std::size_t) view->partition_nnz[partId] * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) view->partition_nnz[partId] * sizeof(unsigned int), alignof(__half));
-    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(col_offset + (std::size_t) view->partition_nnz[partId] * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ std::size_t device_partition_bytes(const ::cellshard::sharded< ::cellerator::tensor::base::dia > *view, unsigned long partId) {
     const std::size_t offsets_offset = align_up_bytes(sizeof(::cellerator::tensor::base::device::DiaView), alignof(int));
-    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) view->partition_aux[partId] * sizeof(int), alignof(__half));
-    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(offsets_offset + (std::size_t) view->partition_aux[partId] * sizeof(int), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) view->partition_nnz[partId] * sizeof(::cellerator::real::f16_t);
 }
 
 template<typename MatrixT>
@@ -1167,8 +1167,8 @@ __host__ __forceinline__ cudaError_t release_partition(sharded_device<MatrixT> *
 __host__ __forceinline__ std::size_t compressed_payload_bytes(const ::cellshard::compressed *src) {
     const std::size_t ptr_count = (std::size_t) major_dim(src) + 1u;
     const std::size_t minor_offset = align_up_bytes(ptr_count * sizeof(unsigned int), alignof(unsigned int));
-    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
-    return val_offset + (std::size_t) src->nnz * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ cudaError_t upload_compressed_shard_current_device_async(
@@ -1232,7 +1232,7 @@ __host__ __forceinline__ cudaError_t upload_compressed_shard_current_device_asyn
         const std::size_t part_payload_bytes = compressed_payload_bytes(src);
         const std::size_t ptr_count = (std::size_t) major_dim(src) + 1u;
         const std::size_t minor_offset = align_up_bytes(ptr_count * sizeof(unsigned int), alignof(unsigned int));
-        const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(__half));
+        const std::size_t val_offset = align_up_bytes(minor_offset + (std::size_t) src->nnz * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
         ::cellshard::device::CompressedView &dst = host_views[(std::size_t) (part - begin)];
 
         payload_base = (char *) align_up_bytes((std::size_t) payload_base, alignof(unsigned int));
@@ -1242,7 +1242,7 @@ __host__ __forceinline__ cudaError_t upload_compressed_shard_current_device_asyn
         dst.axis = src->axis;
         dst.major_ptr = (unsigned int *) payload_base;
         dst.minor_idx = (unsigned int *) (payload_base + minor_offset);
-        dst.val = (__half *) (payload_base + val_offset);
+        dst.val = (::cellerator::real::f16_t *) (payload_base + val_offset);
 
         err = cudaMemcpyAsync(payload_base,
                               src->storage,
@@ -1283,8 +1283,8 @@ fail:
 
 __host__ __forceinline__ std::size_t blocked_ell_payload_bytes(const ::cellerator::tensor::base::blocked_ell *src) {
     const std::size_t idx_count = (std::size_t) row_block_count(src) * (std::size_t) ell_width_blocks(src);
-    const std::size_t val_offset = align_up_bytes(idx_count * sizeof(unsigned int), alignof(__half));
-    return val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(__half);
+    const std::size_t val_offset = align_up_bytes(idx_count * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
+    return val_offset + (std::size_t) src->rows * (std::size_t) src->ell_cols * sizeof(::cellerator::real::f16_t);
 }
 
 __host__ __forceinline__ cudaError_t upload_blocked_ell_shard_current_device_async(
@@ -1345,7 +1345,7 @@ __host__ __forceinline__ cudaError_t upload_blocked_ell_shard_current_device_asy
         const ::cellerator::tensor::base::blocked_ell *src = view->parts[part];
         const std::size_t part_payload_bytes = blocked_ell_payload_bytes(src);
         const std::size_t idx_count = (std::size_t) row_block_count(src) * (std::size_t) ell_width_blocks(src);
-        const std::size_t val_offset = align_up_bytes(idx_count * sizeof(unsigned int), alignof(__half));
+        const std::size_t val_offset = align_up_bytes(idx_count * sizeof(unsigned int), alignof(::cellerator::real::f16_t));
         ::cellerator::tensor::base::device::BlockedEllView &dst = host_views[(std::size_t) (part - begin)];
 
         payload_base = (char *) align_up_bytes((std::size_t) payload_base, alignof(unsigned int));
@@ -1355,7 +1355,7 @@ __host__ __forceinline__ cudaError_t upload_blocked_ell_shard_current_device_asy
         dst.block_size = src->block_size;
         dst.ell_cols = src->ell_cols;
         dst.blockColIdx = (unsigned int *) payload_base;
-        dst.val = (__half *) (payload_base + val_offset);
+        dst.val = (::cellerator::real::f16_t *) (payload_base + val_offset);
 
         err = cudaMemcpyAsync(payload_base, src->storage, part_payload_bytes, cudaMemcpyHostToDevice, stream);
         if (err != cudaSuccess) goto fail;

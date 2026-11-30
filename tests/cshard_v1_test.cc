@@ -219,8 +219,7 @@ std::string write_small_blocked_csh5() {
     return path;
 }
 
-void test_csr_fallback() {
-    const std::string path = temp_path(".csr.cshard");
+void write_csr_fixture(const std::string &path) {
     cse::csr_matrix_export csr;
     std::string error;
     csr.rows = 2u;
@@ -229,6 +228,11 @@ void test_csr_fallback() {
     csr.indices = {0, 2, 1, 3};
     csr.data = {1.0f, 2.0f, 3.0f, 4.0f};
     require(csc::write_csr(path, csr, make_table(2u, "cell"), make_table(4u, "gene"), {}, &error), error.c_str());
+}
+
+void test_csr_fallback() {
+    const std::string path = temp_path(".csr.cshard");
+    write_csr_fixture(path);
     csc::cshard_file file = csc::cshard_file::open(path);
     require(file.describe().canonical_layout == "csr", "CSR fallback layout mismatch");
     const cse::csr_matrix_export rows = file.read_rows(1u, 1u);
@@ -282,7 +286,12 @@ void test_convert_blocked_csh5() {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--fixture-out") == 0) {
+        write_csr_fixture(argv[2]);
+        return 0;
+    }
+    require(argc == 1, "usage: cellShardCshardTest [--fixture-out PATH]");
     test_csr_fallback();
     test_malformed_feature_hash();
     test_convert_blocked_csh5();

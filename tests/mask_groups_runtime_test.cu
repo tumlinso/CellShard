@@ -8,7 +8,6 @@
 #include <cstdint>
 
 namespace csr = ::cellshard::runtime;
-namespace csd = ::cellshard::device;
 
 namespace {
 
@@ -101,7 +100,7 @@ int main() {
     if (!check_cuda(cudaMemcpy(block_cols, block_cols_host, sizeof(block_cols_host), cudaMemcpyHostToDevice), "copy block cols")) return 8;
     if (!check_cuda(cudaMemcpy(blocked_values, blocked_values_host, sizeof(blocked_values_host), cudaMemcpyHostToDevice), "copy blocked values")) return 9;
 
-    csd::blocked_ell_view blocked{};
+    ::cellerator::tensor::base::device::BlockedEllView blocked{};
     blocked.rows = rows;
     blocked.cols = cols;
     blocked.nnz = 10u;
@@ -137,7 +136,7 @@ int main() {
     if (!check_cuda(cudaMemcpy(compressed_ptr, compressed_ptr_host, sizeof(compressed_ptr_host), cudaMemcpyHostToDevice), "copy compressed ptr")) return 21;
     if (!check_cuda(cudaMemcpy(compressed_idx, compressed_idx_host, sizeof(compressed_idx_host), cudaMemcpyHostToDevice), "copy compressed idx")) return 22;
     if (!check_cuda(cudaMemcpy(compressed_values, compressed_values_host, sizeof(compressed_values_host), cudaMemcpyHostToDevice), "copy compressed values")) return 23;
-    csd::compressed_view compressed{rows, cols, 10u, ::cellshard::sparse::compressed_by_row, compressed_ptr, compressed_idx, compressed_values};
+    ::cellshard::device::CompressedView compressed{rows, cols, 10u, ::cellshard::compressed_by_row, compressed_ptr, compressed_idx, compressed_values};
     if (!csr::compute_sparse_group_reduce_compressed_fallback(&compressed, &ws, &groups, &masks, &filter, &result)) return 24;
     if (!copy_reduce(&ws, result, totals, detected, keep, group_counts, group_pct)) return 25;
     if (!close_enough(totals[2], 7.0f) || !close_enough(group_counts[8], 2.0f)) return 26;
@@ -147,9 +146,9 @@ int main() {
     unsigned int slice_slot_offsets_host[1] = {0u};
     unsigned int sliced_idx_host[12] = {
         0u, 1u, 2u,
-        0u, ::cellshard::sparse::sliced_ell_invalid_col, ::cellshard::sparse::sliced_ell_invalid_col,
+        0u, ::cellerator::tensor::base::sliced_ell_invalid_col, ::cellerator::tensor::base::sliced_ell_invalid_col,
         0u, 1u, 4u,
-        1u, 4u, ::cellshard::sparse::sliced_ell_invalid_col
+        1u, 4u, ::cellerator::tensor::base::sliced_ell_invalid_col
     };
     const float sliced_values_fp32[12] = {
         5.0f, 3.0f, 7.0f,
@@ -171,7 +170,7 @@ int main() {
     if (!check_cuda(cudaMemcpy(slice_slot_offsets, slice_slot_offsets_host, sizeof(slice_slot_offsets_host), cudaMemcpyHostToDevice), "copy slice slot offsets")) return 34;
     if (!check_cuda(cudaMemcpy(sliced_idx, sliced_idx_host, sizeof(sliced_idx_host), cudaMemcpyHostToDevice), "copy sliced idx")) return 35;
     if (!check_cuda(cudaMemcpy(sliced_values, sliced_values_host, sizeof(sliced_values_host), cudaMemcpyHostToDevice), "copy sliced values")) return 36;
-    csd::sliced_ell_view sliced{rows, cols, 9u, 1u, rows, slice_offsets, slice_widths, slice_slot_offsets, sliced_idx, sliced_values};
+    ::cellerator::tensor::base::device::SlicedEllView sliced{rows, cols, 9u, 1u, rows, slice_offsets, slice_widths, slice_slot_offsets, sliced_idx, sliced_values};
     if (!csr::compute_sparse_group_reduce(&sliced, &ws, &groups, &masks, &filter, &result)) return 37;
     if (!copy_reduce(&ws, result, totals, detected, keep, group_counts, group_pct)) return 38;
     if (!close_enough(totals[0], 8.0f) || !close_enough(totals[3], 18.0f)) return 39;

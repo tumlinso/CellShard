@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../formats/compressed.cuh"
-#include "../formats/sliced_ell.cuh"
+#include <CellShard/formats/compressed.cuh>
+#include <Cellerator/tensor/base/sliced_ell.cuh>
 #include "../sharded/sharded_device.cuh"
 #include "sliced_ell_from_blocked_ell.cuh"
 
@@ -17,13 +17,13 @@ namespace convert {
 
 namespace detail {
 
-inline int count_compressed_row_nnz_(const sparse::compressed *src,
+inline int count_compressed_row_nnz_(const ::cellshard::compressed *src,
                                      std::unique_ptr<types::u32[]> *row_nnz_out) {
     std::unique_ptr<types::u32[]> row_nnz;
     if (src == nullptr || row_nnz_out == nullptr) return 0;
     row_nnz.reset(src->rows != 0u ? new types::u32[src->rows]() : nullptr);
     if (src->rows != 0u && !row_nnz) return 0;
-    if (src->axis == sparse::compressed_by_row) {
+    if (src->axis == ::cellshard::compressed_by_row) {
         for (types::u32 row = 0u; row < src->rows; ++row) {
             const types::ptr_t begin = src->majorPtr[row];
             const types::ptr_t end = src->majorPtr[row + 1u];
@@ -47,8 +47,8 @@ inline int count_compressed_row_nnz_(const sparse::compressed *src,
 namespace kernels {
 
 __global__ static void emit_sliced_ell_from_compressed_csr_kernel(
-    device::compressed_view src,
-    device::sliced_ell_view dst
+    ::cellshard::device::CompressedView src,
+    ::cellerator::tensor::base::device::SlicedEllView dst
 ) {
     const types::u32 tid = (types::u32) (blockIdx.x * blockDim.x + threadIdx.x);
     const types::u32 stride = (types::u32) (blockDim.x * gridDim.x);
@@ -68,11 +68,11 @@ __global__ static void emit_sliced_ell_from_compressed_csr_kernel(
         const std::size_t row_slot_base = slice < dst.slice_count
             ? (std::size_t) dst.slice_slot_offsets[slice] + (std::size_t) (row - row_begin) * (std::size_t) width
             : 0u;
-        const types::ptr_t begin = src.majorPtr[row];
-        const types::ptr_t end = src.majorPtr[row + 1u];
+        const types::ptr_t begin = src.major_ptr[row];
+        const types::ptr_t end = src.major_ptr[row + 1u];
         types::u32 slot = 0u;
         for (types::ptr_t cursor = begin; cursor < end && slot < width; ++cursor, ++slot) {
-            dst.col_idx[row_slot_base + slot] = src.minorIdx[cursor];
+            dst.col_idx[row_slot_base + slot] = src.minor_idx[cursor];
             dst.val[row_slot_base + slot] = src.val[cursor];
         }
         row += stride;
@@ -83,7 +83,7 @@ __global__ static void emit_sliced_ell_from_compressed_csr_kernel(
 
 } // namespace detail
 
-inline int choose_sliced_ell_slice_rows_from_compressed(const sparse::compressed *src,
+inline int choose_sliced_ell_slice_rows_from_compressed(const ::cellshard::compressed *src,
                                                         const unsigned int *candidates,
                                                         unsigned int candidate_count,
                                                         sliced_ell_tune_result *out) {
@@ -93,9 +93,9 @@ inline int choose_sliced_ell_slice_rows_from_compressed(const sparse::compressed
     return choose_sliced_ell_slice_rows(row_nnz.get(), src->rows, src->nnz, candidates, candidate_count, out);
 }
 
-inline int sliced_ell_from_compressed(const sparse::compressed *src,
+inline int sliced_ell_from_compressed(const ::cellshard::compressed *src,
                                       unsigned int slice_rows,
-                                      sparse::sliced_ell *dst) {
+                                      ::cellerator::tensor::base::sliced_ell *dst) {
     std::unique_ptr<types::u32[]> row_nnz;
     std::unique_ptr<types::u32[]> slice_row_offsets;
     std::unique_ptr<types::u32[]> slice_widths;
@@ -111,22 +111,22 @@ inline int sliced_ell_from_compressed(const sparse::compressed *src,
                                               &slice_widths,
                                               &slice_count)) return 0;
 
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
+    clear(dst);
+    init(dst, src->rows, src->cols, src->nnz);
+    if (!allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
 
     row_write_cursor.reset(dst->rows != 0u ? new types::u32[dst->rows]() : nullptr);
     if (dst->rows != 0u && !row_write_cursor) {
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
 
-    if (src->axis == sparse::compressed_by_row) {
+    if (src->axis == ::cellshard::compressed_by_row) {
         for (types::u32 slice = 0u; slice < dst->slice_count; ++slice) {
             const types::u32 row_begin = dst->slice_row_offsets[slice];
             const types::u32 row_end = dst->slice_row_offsets[slice + 1u];
             const types::u32 width = dst->slice_widths[slice];
-            const std::size_t slice_base = sparse::slice_slot_base(dst, slice);
+            const std::size_t slice_base = slice_slot_base(dst, slice);
             for (types::u32 row = row_begin; row < row_end; ++row) {
                 const std::size_t dst_row_base = slice_base + (std::size_t) (row - row_begin) * (std::size_t) width;
                 const types::ptr_t begin = src->majorPtr[row];
@@ -142,9 +142,9 @@ inline int sliced_ell_from_compressed(const sparse::compressed *src,
     }
 
     for (types::u32 row = 0u; row < dst->rows; ++row) {
-        const types::u32 slice = sparse::find_slice(dst, row);
+        const types::u32 slice = find_slice(dst, row);
         const types::u32 row_begin = slice < dst->slice_count ? dst->slice_row_offsets[slice] : 0u;
-        row_write_cursor[row] = (types::u32) (sparse::slice_slot_base(dst, slice) + (std::size_t) (row - row_begin) * (std::size_t) dst->slice_widths[slice]);
+        row_write_cursor[row] = (types::u32) (slice_slot_base(dst, slice) + (std::size_t) (row - row_begin) * (std::size_t) dst->slice_widths[slice]);
     }
     for (types::u32 col = 0u; col < src->cols; ++col) {
         const types::ptr_t begin = src->majorPtr[col];
@@ -152,7 +152,7 @@ inline int sliced_ell_from_compressed(const sparse::compressed *src,
         for (types::ptr_t cursor = begin; cursor < end; ++cursor) {
             const types::u32 row = src->minorIdx[cursor];
             if (row >= dst->rows) {
-                sparse::clear(dst);
+                clear(dst);
                 return 0;
             }
             dst->col_idx[row_write_cursor[row]] = col;
@@ -163,26 +163,26 @@ inline int sliced_ell_from_compressed(const sparse::compressed *src,
     return 1;
 }
 
-inline int sliced_ell_from_compressed_cuda(const sparse::compressed *src,
+inline int sliced_ell_from_compressed_cuda(const ::cellshard::compressed *src,
                                            unsigned int slice_rows,
-                                           sparse::sliced_ell *dst,
+                                           ::cellerator::tensor::base::sliced_ell *dst,
                                            int device = 0,
                                            cudaStream_t stream = (cudaStream_t) 0) {
     std::unique_ptr<types::u32[]> row_nnz;
     std::unique_ptr<types::u32[]> slice_row_offsets;
     std::unique_ptr<types::u32[]> slice_widths;
     types::u32 slice_count = 0u;
-    device::partition_record<sparse::compressed> src_record;
-    device::partition_record<sparse::sliced_ell> dst_record;
-    device::compressed_view src_view{};
-    device::sliced_ell_view dst_view{};
+    device::partition_record<::cellshard::compressed> src_record;
+    device::partition_record<::cellerator::tensor::base::sliced_ell> dst_record;
+    ::cellshard::device::CompressedView src_view{};
+    ::cellerator::tensor::base::device::SlicedEllView dst_view{};
     std::size_t total_slots = 0u;
     int ok = 0;
 
     device::zero_record(&src_record);
     device::zero_record(&dst_record);
     if (src == nullptr || dst == nullptr || slice_rows == 0u) return 0;
-    if (src->axis != sparse::compressed_by_row) {
+    if (src->axis != ::cellshard::compressed_by_row) {
         return sliced_ell_from_compressed(src, slice_rows, dst);
     }
     if (!detail::count_compressed_row_nnz_(src, &row_nnz)) return 0;
@@ -193,10 +193,10 @@ inline int sliced_ell_from_compressed_cuda(const sparse::compressed *src,
                                               &slice_widths,
                                               &slice_count)) return 0;
 
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
-    total_slots = (std::size_t) sparse::total_slots(dst);
+    clear(dst);
+    init(dst, src->rows, src->cols, src->nnz);
+    if (!allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
+    total_slots = (std::size_t) ::cellerator::tensor::base::total_slots(dst);
 
     if (!detail::sliced_ell_cuda_check_(cudaSetDevice(device), "cudaSetDevice sliced_ell_from_compressed_cuda")) goto done;
     if (!detail::sliced_ell_cuda_check_(device::upload_async(src, &src_record, stream), "upload_async compressed->sliced src")) goto done;
@@ -206,14 +206,14 @@ inline int sliced_ell_from_compressed_cuda(const sparse::compressed *src,
     src_view.cols = src->cols;
     src_view.nnz = src->nnz;
     src_view.axis = src->axis;
-    src_view.majorPtr = reinterpret_cast<types::u32 *>(src_record.a0);
-    src_view.minorIdx = reinterpret_cast<types::idx_t *>(src_record.a1);
+    src_view.major_ptr = reinterpret_cast<types::u32 *>(src_record.a0);
+    src_view.minor_idx = reinterpret_cast<types::idx_t *>(src_record.a1);
     src_view.val = reinterpret_cast<real::storage_t *>(src_record.a2);
     dst_view.rows = dst->rows;
     dst_view.cols = dst->cols;
     dst_view.nnz = dst->nnz;
     dst_view.slice_count = dst->slice_count;
-    dst_view.slice_rows = sparse::uniform_slice_rows(dst);
+    dst_view.slice_rows = uniform_slice_rows(dst);
     dst_view.slice_row_offsets = reinterpret_cast<types::u32 *>(dst_record.a0);
     dst_view.slice_widths = reinterpret_cast<types::u32 *>(dst_record.a1);
     {
@@ -249,14 +249,14 @@ inline int sliced_ell_from_compressed_cuda(const sparse::compressed *src,
 done:
     (void) device::release(&dst_record);
     (void) device::release(&src_record);
-    if (!ok) sparse::clear(dst);
+    if (!ok) clear(dst);
     return ok;
 }
 
-inline int sliced_ell_from_compressed_auto(const sparse::compressed *src,
+inline int sliced_ell_from_compressed_auto(const ::cellshard::compressed *src,
                                            const unsigned int *candidates,
                                            unsigned int candidate_count,
-                                           sparse::sliced_ell *dst,
+                                           ::cellerator::tensor::base::sliced_ell *dst,
                                            sliced_ell_tune_result *picked = 0) {
     sliced_ell_tune_result tune{};
     if (!choose_sliced_ell_slice_rows_from_compressed(src, candidates, candidate_count, &tune)) return 0;
@@ -265,10 +265,10 @@ inline int sliced_ell_from_compressed_auto(const sparse::compressed *src,
     return 1;
 }
 
-inline int sliced_ell_from_compressed_cuda_auto(const sparse::compressed *src,
+inline int sliced_ell_from_compressed_cuda_auto(const ::cellshard::compressed *src,
                                                 const unsigned int *candidates,
                                                 unsigned int candidate_count,
-                                                sparse::sliced_ell *dst,
+                                                ::cellerator::tensor::base::sliced_ell *dst,
                                                 int device = 0,
                                                 cudaStream_t stream = (cudaStream_t) 0,
                                                 sliced_ell_tune_result *picked = 0) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <climits>
+#include <Cellerator/common/real/fp16.cuh>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -28,7 +29,6 @@ using ::cellshard::init;
 using ::cellshard::reserve_partitions;
 using ::cellshard::set_shards_to_partitions;
 using ::cellshard::sharded;
-namespace sparse = ::cellshard::sparse;
 
 // Parsed Matrix Market header.
 // row_sorted is discovered during scans and controls whether the fast streaming
@@ -439,10 +439,10 @@ static inline int cast_dim(unsigned long v, unsigned int *out) {
 
 // Conservative host-byte estimate for one COO part.
 static inline std::size_t estimate_coo_part_bytes(unsigned long rows, unsigned long nnz) {
-    return sizeof(sparse::coo)
+    return sizeof(::cellshard::triplet)
          + (std::size_t) nnz * sizeof(unsigned int)
          + (std::size_t) nnz * sizeof(unsigned int)
-         + (std::size_t) nnz * sizeof(__half);
+         + (std::size_t) nnz * sizeof(::cellerator::real::f16_t);
 }
 
 // Full second pass to count part nnz for arbitrary row partitions.
@@ -520,12 +520,12 @@ static inline int allocate_sharded_coo(const header *h,
                                        const unsigned long *row_offsets,
                                        unsigned long num_parts,
                                        const unsigned long *part_nnz,
-                                       sharded<sparse::coo> *out) {
+                                       sharded<::cellshard::triplet> *out) {
     unsigned long i = 0;
     unsigned int rows_u32 = 0;
     unsigned int cols_u32 = 0;
     unsigned int nnz_u32 = 0;
-    sparse::coo *part = 0;
+    ::cellshard::triplet *part = 0;
 
     clear(out);
     init(out);
@@ -538,9 +538,9 @@ static inline int allocate_sharded_coo(const header *h,
     for (i = 0; i < num_parts; ++i) {
         if (!cast_dim(row_offsets[i + 1] - row_offsets[i], &rows_u32)) return 0;
         if (!cast_dim(part_nnz[i], &nnz_u32)) return 0;
-        part = new sparse::coo;
-        sparse::init(part, rows_u32, cols_u32, nnz_u32);
-        if (!sparse::allocate(part)) {
+        part = new ::cellshard::triplet;
+        init(part, rows_u32, cols_u32, nnz_u32);
+        if (!allocate(part)) {
             delete part;
             clear(out);
             return 0;
@@ -560,7 +560,7 @@ static inline int fill_sharded_coo(scan::buffered_file_reader *reader,
                                    const header *h,
                                    const unsigned long *row_offsets,
                                    unsigned long num_parts,
-                                   sharded<sparse::coo> *out) {
+                                   sharded<::cellshard::triplet> *out) {
     int rc = 0;
     char *line = 0;
     std::size_t line_len = 0;
@@ -583,7 +583,7 @@ static inline int fill_sharded_coo(scan::buffered_file_reader *reader,
         idx = write_ptr[part]++;
         out->parts[part]->rowIdx[idx] = (unsigned int) (row - row_offsets[part]);
         out->parts[part]->colIdx[idx] = (unsigned int) col;
-        out->parts[part]->val[idx] = __float2half(value);
+        out->parts[part]->val[idx] = ::cellerator::real::store_f16_storage(value);
 
         if (h->symmetric && row != col) {
             part = find_offset_span(col, row_offsets, num_parts);
@@ -591,7 +591,7 @@ static inline int fill_sharded_coo(scan::buffered_file_reader *reader,
             idx = write_ptr[part]++;
             out->parts[part]->rowIdx[idx] = (unsigned int) (col - row_offsets[part]);
             out->parts[part]->colIdx[idx] = (unsigned int) row;
-            out->parts[part]->val[idx] = __float2half(value);
+            out->parts[part]->val[idx] = ::cellerator::real::store_f16_storage(value);
         }
     }
     if (rc < 0) goto fail;
@@ -609,7 +609,7 @@ fail:
 static inline int load_row_sharded_coo(const char *path,
                                        const unsigned long *row_offsets,
                                        unsigned long num_parts,
-                                       sharded<sparse::coo> *out) {
+                                       sharded<::cellshard::triplet> *out) {
     scan::buffered_file_reader reader;
     header h;
     unsigned long *part_nnz = 0;
@@ -643,11 +643,11 @@ done:
 }
 
 // Single-part convenience loader built on the row-sharded loader above.
-static inline int load_coo(const char *path, sparse::coo *out) {
+static inline int load_coo(const char *path, ::cellshard::triplet *out) {
     header h;
     unsigned long row_offsets[2];
-    sharded<sparse::coo> tmp;
-    sparse::coo *part = 0;
+    sharded<::cellshard::triplet> tmp;
+    ::cellshard::triplet *part = 0;
     int ok = 0;
 
     init(&h);
@@ -658,8 +658,8 @@ static inline int load_coo(const char *path, sparse::coo *out) {
     if (!load_row_sharded_coo(path, row_offsets, 1, &tmp)) goto done;
     if (tmp.num_partitions != 1 || tmp.parts[0] == 0) goto done;
 
-    sparse::clear(out);
-    sparse::init(out);
+    clear(out);
+    init(out);
     part = tmp.parts[0];
     *out = *part;
     delete part;
@@ -678,13 +678,13 @@ static inline int allocate_part_window_coo(const header *h,
                                            unsigned long num_parts,
                                            unsigned long part_begin,
                                            unsigned long part_end,
-                                           sharded<sparse::coo> *out) {
+                                           sharded<::cellshard::triplet> *out) {
     unsigned long i = 0;
     unsigned long local = 0;
     unsigned int rows_u32 = 0;
     unsigned int cols_u32 = 0;
     unsigned int nnz_u32 = 0;
-    sparse::coo *part = 0;
+    ::cellshard::triplet *part = 0;
 
     clear(out);
     init(out);
@@ -698,9 +698,9 @@ static inline int allocate_part_window_coo(const header *h,
         local = i - part_begin;
         if (!cast_dim(row_offsets[i + 1] - row_offsets[i], &rows_u32)) return 0;
         if (!cast_dim(part_nnz[i], &nnz_u32)) return 0;
-        part = new sparse::coo;
-        sparse::init(part, rows_u32, cols_u32, nnz_u32);
-        if (!sparse::allocate(part)) {
+        part = new ::cellshard::triplet;
+        init(part, rows_u32, cols_u32, nnz_u32);
+        if (!allocate(part)) {
             delete part;
             clear(out);
             return 0;
@@ -721,7 +721,7 @@ static inline int fill_part_window_coo(scan::buffered_file_reader *reader,
                                        unsigned long num_parts,
                                        unsigned long part_begin,
                                        unsigned long part_end,
-                                       sharded<sparse::coo> *out) {
+                                       sharded<::cellshard::triplet> *out) {
     int rc = 0;
     char *line = 0;
     std::size_t line_len = 0;
@@ -746,7 +746,7 @@ static inline int fill_part_window_coo(scan::buffered_file_reader *reader,
             idx = write_ptr[local_part]++;
             out->parts[local_part]->rowIdx[idx] = (unsigned int) (row - row_offsets[global_part]);
             out->parts[local_part]->colIdx[idx] = (unsigned int) col;
-            out->parts[local_part]->val[idx] = __float2half(value);
+            out->parts[local_part]->val[idx] = ::cellerator::real::store_f16_storage(value);
         }
 
         if (h->symmetric && row != col) {
@@ -756,7 +756,7 @@ static inline int fill_part_window_coo(scan::buffered_file_reader *reader,
                 idx = write_ptr[local_part]++;
                 out->parts[local_part]->rowIdx[idx] = (unsigned int) (col - row_offsets[global_part]);
                 out->parts[local_part]->colIdx[idx] = (unsigned int) row;
-                out->parts[local_part]->val[idx] = __float2half(value);
+                out->parts[local_part]->val[idx] = ::cellerator::real::store_f16_storage(value);
             }
         }
     }
@@ -778,7 +778,7 @@ static inline int load_part_window_coo(const char *path,
                                        unsigned long num_parts,
                                        unsigned long part_begin,
                                        unsigned long part_end,
-                                       sharded<sparse::coo> *out,
+                                       sharded<::cellshard::triplet> *out,
                                        std::size_t reader_bytes = (std::size_t) 8u << 20u) {
     scan::buffered_file_reader reader;
     header local;

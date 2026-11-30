@@ -1,7 +1,8 @@
 #pragma once
 
-#include "../formats/blocked_ell.cuh"
-#include "../formats/sliced_ell.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
+#include <Cellerator/common/real/fp16.cuh>
+#include <Cellerator/tensor/base/sliced_ell.cuh>
 #include "../sharded/sharded_device.cuh"
 
 #include <algorithm>
@@ -33,12 +34,12 @@ inline int sliced_ell_cuda_check_(cudaError_t err, const char *label) {
     return 0;
 }
 
-inline int count_blocked_ell_row_nnz_(const sparse::blocked_ell *src,
+inline int count_blocked_ell_row_nnz_(const ::cellerator::tensor::base::blocked_ell *src,
                                       std::unique_ptr<types::u32[]> *row_nnz_out) {
     std::unique_ptr<types::u32[]> row_nnz;
     const types::u32 rows = src != nullptr ? src->rows : 0u;
     const types::u32 block_size = src != nullptr ? src->block_size : 0u;
-    const types::u32 ell_width_blocks = src != nullptr ? sparse::ell_width_blocks(src) : 0u;
+    const types::u32 ell_width_blocks = src != nullptr ? ::cellerator::tensor::base::ell_width_blocks(src) : 0u;
     if (src == nullptr || row_nnz_out == nullptr || block_size == 0u) return 0;
     row_nnz.reset(rows != 0u ? new types::u32[rows]() : nullptr);
     if (rows != 0u && !row_nnz) return 0;
@@ -47,11 +48,11 @@ inline int count_blocked_ell_row_nnz_(const sparse::blocked_ell *src,
         types::u32 count = 0u;
         for (types::u32 slot = 0u; slot < ell_width_blocks; ++slot) {
             const types::idx_t block_col = src->blockColIdx[(std::size_t) row_block * ell_width_blocks + slot];
-            if (block_col == sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (types::u32 lane = 0u; lane < block_size; ++lane) {
                 const types::u32 col = (types::u32) block_col * block_size + lane;
                 if (col >= src->cols) continue;
-                const float value = __half2float(src->val[(std::size_t) row * src->ell_cols + (std::size_t) slot * block_size + lane]);
+                const float value = ::cellerator::real::load_f16_storage(src->val[(std::size_t) row * src->ell_cols + (std::size_t) slot * block_size + lane]);
                 if (value != 0.0f) ++count;
             }
         }
@@ -144,8 +145,8 @@ inline int build_uniform_sliced_layout_(const types::u32 *row_nnz,
 namespace kernels {
 
 __global__ static void emit_sliced_ell_from_blocked_ell_kernel(
-    device::blocked_ell_view src,
-    device::sliced_ell_view dst
+    ::cellerator::tensor::base::device::BlockedEllView src,
+    ::cellerator::tensor::base::device::SlicedEllView dst
 ) {
     const types::u32 tid = (types::u32) (blockIdx.x * blockDim.x + threadIdx.x);
     const types::u32 stride = (types::u32) (blockDim.x * gridDim.x);
@@ -173,12 +174,12 @@ __global__ static void emit_sliced_ell_from_blocked_ell_kernel(
         for (types::u32 slot = 0u; slot < ell_width_blocks; ++slot) {
             const types::idx_t block_col =
                 src.blockColIdx[(std::size_t) row_block * ell_width_blocks + slot];
-            if (block_col == sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (types::u32 lane = 0u; lane < block_size; ++lane) {
                 const types::u32 col = (types::u32) block_col * block_size + lane;
                 const real::storage_t value =
                     src.val[(std::size_t) row * src.ell_cols + (std::size_t) slot * block_size + lane];
-                if (col >= src.cols || __half2float(value) == 0.0f) continue;
+                if (col >= src.cols || ::cellerator::real::load_f16_storage(value) == 0.0f) continue;
                 if (dst_slot >= width) continue;
                 dst.col_idx[row_slot_base + dst_slot] = col;
                 dst.val[row_slot_base + dst_slot] = value;
@@ -220,7 +221,7 @@ inline int choose_sliced_ell_slice_rows(const types::u32 *row_nnz,
     return 1;
 }
 
-inline int choose_sliced_ell_slice_rows_from_blocked_ell(const sparse::blocked_ell *src,
+inline int choose_sliced_ell_slice_rows_from_blocked_ell(const ::cellerator::tensor::base::blocked_ell *src,
                                                          const unsigned int *candidates,
                                                          unsigned int candidate_count,
                                                          sliced_ell_tune_result *out) {
@@ -230,9 +231,9 @@ inline int choose_sliced_ell_slice_rows_from_blocked_ell(const sparse::blocked_e
     return choose_sliced_ell_slice_rows(row_nnz.get(), src->rows, src->nnz, candidates, candidate_count, out);
 }
 
-inline int sliced_ell_from_blocked_ell(const sparse::blocked_ell *src,
+inline int sliced_ell_from_blocked_ell(const ::cellerator::tensor::base::blocked_ell *src,
                                        unsigned int slice_rows,
-                                       sparse::sliced_ell *dst) {
+                                       ::cellerator::tensor::base::sliced_ell *dst) {
     std::unique_ptr<types::u32[]> row_nnz;
     std::unique_ptr<types::u32[]> slice_row_offsets;
     std::unique_ptr<types::u32[]> slice_widths;
@@ -246,26 +247,26 @@ inline int sliced_ell_from_blocked_ell(const sparse::blocked_ell *src,
                                               &slice_widths,
                                               &slice_count)) return 0;
 
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
+    clear(dst);
+    init(dst, src->rows, src->cols, src->nnz);
+    if (!allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
 
     for (types::u32 slice = 0u; slice < dst->slice_count; ++slice) {
         const types::u32 row_begin = dst->slice_row_offsets[slice];
         const types::u32 row_end = dst->slice_row_offsets[slice + 1u];
         const types::u32 width = dst->slice_widths[slice];
-        const std::size_t slice_base = sparse::slice_slot_base(dst, slice);
+        const std::size_t slice_base = slice_slot_base(dst, slice);
         for (types::u32 row = row_begin; row < row_end; ++row) {
             const types::u32 row_block = src->block_size == 0u ? 0u : row / src->block_size;
             const std::size_t dst_row_base = slice_base + (std::size_t) (row - row_begin) * (std::size_t) width;
             std::size_t dst_slot = 0u;
-            for (types::u32 slot = 0u; slot < sparse::ell_width_blocks(src); ++slot) {
-                const types::idx_t block_col = src->blockColIdx[(std::size_t) row_block * sparse::ell_width_blocks(src) + slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
+            for (types::u32 slot = 0u; slot < ell_width_blocks(src); ++slot) {
+                const types::idx_t block_col = src->blockColIdx[(std::size_t) row_block * ell_width_blocks(src) + slot];
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (types::u32 lane = 0u; lane < src->block_size; ++lane) {
                     const types::u32 col = (types::u32) block_col * src->block_size + lane;
                     const real::storage_t value = src->val[(std::size_t) row * src->ell_cols + (std::size_t) slot * src->block_size + lane];
-                    if (col >= src->cols || __half2float(value) == 0.0f) continue;
+                    if (col >= src->cols || ::cellerator::real::load_f16_storage(value) == 0.0f) continue;
                     dst->col_idx[dst_row_base + dst_slot] = col;
                     dst->val[dst_row_base + dst_slot] = value;
                     ++dst_slot;
@@ -276,19 +277,19 @@ inline int sliced_ell_from_blocked_ell(const sparse::blocked_ell *src,
     return 1;
 }
 
-inline int sliced_ell_from_blocked_ell_cuda(const sparse::blocked_ell *src,
+inline int sliced_ell_from_blocked_ell_cuda(const ::cellerator::tensor::base::blocked_ell *src,
                                             unsigned int slice_rows,
-                                            sparse::sliced_ell *dst,
+                                            ::cellerator::tensor::base::sliced_ell *dst,
                                             int device = 0,
                                             cudaStream_t stream = (cudaStream_t) 0) {
     std::unique_ptr<types::u32[]> row_nnz;
     std::unique_ptr<types::u32[]> slice_row_offsets;
     std::unique_ptr<types::u32[]> slice_widths;
     types::u32 slice_count = 0u;
-    device::partition_record<sparse::blocked_ell> src_record;
-    device::partition_record<sparse::sliced_ell> dst_record;
-    device::blocked_ell_view src_view{};
-    device::sliced_ell_view dst_view{};
+    device::partition_record<::cellerator::tensor::base::blocked_ell> src_record;
+    device::partition_record<::cellerator::tensor::base::sliced_ell> dst_record;
+    ::cellerator::tensor::base::device::BlockedEllView src_view{};
+    ::cellerator::tensor::base::device::SlicedEllView dst_view{};
     std::size_t total_slots = 0u;
     int ok = 0;
 
@@ -303,10 +304,10 @@ inline int sliced_ell_from_blocked_ell_cuda(const sparse::blocked_ell *src,
                                               &slice_widths,
                                               &slice_count)) return 0;
 
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
-    total_slots = (std::size_t) sparse::total_slots(dst);
+    clear(dst);
+    init(dst, src->rows, src->cols, src->nnz);
+    if (!allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
+    total_slots = (std::size_t) ::cellerator::tensor::base::total_slots(dst);
     if (!detail::sliced_ell_cuda_check_(cudaSetDevice(device), "cudaSetDevice sliced_ell_from_blocked_ell_cuda")) goto done;
     if (!detail::sliced_ell_cuda_check_(device::upload_async(src, &src_record, stream), "upload_async blocked->sliced src")) goto done;
     if (!detail::sliced_ell_cuda_check_(device::upload_async(dst, &dst_record, stream), "upload_async blocked->sliced dst")) goto done;
@@ -321,7 +322,7 @@ inline int sliced_ell_from_blocked_ell_cuda(const sparse::blocked_ell *src,
     dst_view.cols = dst->cols;
     dst_view.nnz = dst->nnz;
     dst_view.slice_count = dst->slice_count;
-    dst_view.slice_rows = sparse::uniform_slice_rows(dst);
+    dst_view.slice_rows = uniform_slice_rows(dst);
     dst_view.slice_row_offsets = reinterpret_cast<types::u32 *>(dst_record.a0);
     dst_view.slice_widths = reinterpret_cast<types::u32 *>(dst_record.a1);
     {
@@ -358,15 +359,15 @@ done:
     (void) device::release(&dst_record);
     (void) device::release(&src_record);
     if (!ok) {
-        sparse::clear(dst);
+        clear(dst);
     }
     return ok;
 }
 
-inline int sliced_ell_from_blocked_ell_auto(const sparse::blocked_ell *src,
+inline int sliced_ell_from_blocked_ell_auto(const ::cellerator::tensor::base::blocked_ell *src,
                                             const unsigned int *candidates,
                                             unsigned int candidate_count,
-                                            sparse::sliced_ell *dst,
+                                            ::cellerator::tensor::base::sliced_ell *dst,
                                             sliced_ell_tune_result *picked = 0) {
     sliced_ell_tune_result tune{};
     if (!choose_sliced_ell_slice_rows_from_blocked_ell(src, candidates, candidate_count, &tune)) return 0;
@@ -375,10 +376,10 @@ inline int sliced_ell_from_blocked_ell_auto(const sparse::blocked_ell *src,
     return 1;
 }
 
-inline int sliced_ell_from_blocked_ell_cuda_auto(const sparse::blocked_ell *src,
+inline int sliced_ell_from_blocked_ell_cuda_auto(const ::cellerator::tensor::base::blocked_ell *src,
                                                  const unsigned int *candidates,
                                                  unsigned int candidate_count,
-                                                 sparse::sliced_ell *dst,
+                                                 ::cellerator::tensor::base::sliced_ell *dst,
                                                  int device = 0,
                                                  cudaStream_t stream = (cudaStream_t) 0,
                                                  sliced_ell_tune_result *picked = 0) {

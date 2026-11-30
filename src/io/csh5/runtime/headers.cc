@@ -93,17 +93,17 @@ done:
 }
 
 int load_dataset_blocked_ell_h5_header(const char *filename,
-                                       sharded<sparse::blocked_ell> *m,
+                                       sharded<::cellerator::tensor::base::blocked_ell> *m,
                                        shard_storage *s) {
     return load_dataset_h5_header_common(
         filename,
         m,
         s,
-        matrix_traits<sparse::blocked_ell>::matrix_format_name(),
+        matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name(),
         0,
         [](hid_t file, dataset_h5_state *state, const char *payload_layout) -> int {
             const int optimized_codec = std::strcmp(payload_layout, payload_layout_optimized_blocked_ell) == 0;
-            state->matrix_family = matrix_traits<sparse::blocked_ell>::matrix_family;
+            state->matrix_family = matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_family;
             state->blocked_ell_optimized_payload = optimized_codec;
             if (optimized_codec) return 1;
 
@@ -172,31 +172,31 @@ int load_dataset_quantized_blocked_ell_h5_header(const char *filename,
 #endif
 
 int load_dataset_sliced_ell_h5_header(const char *filename,
-                                      sharded<sparse::sliced_ell> *m,
+                                      sharded<::cellerator::tensor::base::sliced_ell> *m,
                                       shard_storage *s) {
     return load_dataset_h5_header_common(
         filename,
         m,
         s,
-        matrix_traits<sparse::sliced_ell>::matrix_format_name(),
+        matrix_traits<::cellerator::tensor::base::sliced_ell>::matrix_format_name(),
         payload_layout_optimized_sliced_ell,
         [](hid_t, dataset_h5_state *state, const char *) -> int {
-            state->matrix_family = matrix_traits<sparse::sliced_ell>::matrix_family;
+            state->matrix_family = matrix_traits<::cellerator::tensor::base::sliced_ell>::matrix_family;
             return 1;
         });
 }
 
 int load_dataset_dense_h5_header(const char *filename,
-                                 sharded<dense> *m,
+                                 sharded<::cellshard::dense> *m,
                                  shard_storage *s) {
     return load_dataset_h5_header_common(
         filename,
         m,
         s,
-        matrix_traits<dense>::matrix_format_name(),
+        matrix_traits<::cellshard::dense>::matrix_format_name(),
         payload_layout_shard_packed,
         [](hid_t, dataset_h5_state *state, const char *) -> int {
-            state->matrix_family = matrix_traits<dense>::matrix_family;
+            state->matrix_family = matrix_traits<::cellshard::dense>::matrix_family;
             return 1;
         });
 }

@@ -1,8 +1,9 @@
 #pragma once
 
 #include "../common/barcode_table.cuh"
+#include <Cellerator/common/real/fp16.cuh>
 #include "../common/feature_table.cuh"
-#include "../h5ad/h5ad_reader.cuh"
+#include "../common/hdf5.hh"
 #include "../mtx/mtx_reader.cuh"
 
 #include <CellShard/formats/compressed.cuh>
@@ -29,7 +30,6 @@ using ::cellshard::init;
 using ::cellshard::reserve_partitions;
 using ::cellshard::set_shards_to_partitions;
 using ::cellshard::sharded;
-namespace sparse = ::cellshard::sparse;
 
 struct matrix_info {
     bool available = false;
@@ -47,7 +47,7 @@ inline bool read_shape(hid_t matrix, std::uint64_t *features, std::uint64_t *bar
     if (features == nullptr || barcodes == nullptr) return false;
     *features = 0u;
     *barcodes = 0u;
-    if (!h5ad::read_dataset_u64_range(matrix, "shape", 0u, 2u, &shape) || shape.size() != 2u) {
+    if (!hdf5::read_dataset_u64_range(matrix, "shape", 0u, 2u, &shape) || shape.size() != 2u) {
         set_error(error, "10x h5 matrix is missing a two-entry shape dataset");
         return false;
     }
@@ -63,7 +63,7 @@ inline bool dataset_len(hid_t parent, const char *name, hsize_t *length) {
     *length = 0u;
     dset = H5Dopen2(parent, name, H5P_DEFAULT);
     if (dset < 0) goto done;
-    ok = h5ad::dataset_length(dset, length);
+    ok = hdf5::dataset_length(dset, length);
 done:
     if (dset >= 0) H5Dclose(dset);
     return ok;
@@ -93,7 +93,7 @@ inline bool validate_count_values(hid_t matrix, std::uint64_t nnz, std::string *
     std::vector<double> values;
     const std::uint64_t sample_count = std::min<std::uint64_t>(nnz, 1024u);
     if (sample_count == 0u) return true;
-    if (!h5ad::read_dataset_double_range(matrix, "data", 0u, sample_count, &values)) {
+    if (!hdf5::read_dataset_double_range(matrix, "data", 0u, sample_count, &values)) {
         set_error(error, "failed to sample 10x h5 matrix values");
         return false;
     }
@@ -124,7 +124,7 @@ inline bool probe_matrix(const char *path, matrix_info *out, std::string *error)
         set_error(error, "failed to open 10x h5 file");
         goto done;
     }
-    matrix = h5ad::open_optional_group(file, "/matrix");
+    matrix = hdf5::open_optional_group(file, "/matrix");
     if (matrix < 0) {
         set_error(error, "10x h5 file is missing /matrix");
         goto done;
@@ -147,7 +147,7 @@ inline bool probe_matrix(const char *path, matrix_info *out, std::string *error)
         set_error(error, "10x h5 sparse dataset lengths are inconsistent");
         goto done;
     }
-    if (!h5ad::read_dataset_u64_range(matrix, "indptr", 0u, barcode_count + 1u, &indptr)
+    if (!hdf5::read_dataset_u64_range(matrix, "indptr", 0u, barcode_count + 1u, &indptr)
         || !validate_indptr(indptr, (std::uint64_t) data_len, error)
         || !validate_count_values(matrix, (std::uint64_t) data_len, error)) {
         goto done;
@@ -194,7 +194,7 @@ inline bool scan_row_nnz(const char *path,
         set_error(error, "failed to reopen 10x h5 /matrix group");
         goto done;
     }
-    if (!h5ad::read_dataset_u64_range(matrix, "indptr", 0u, (std::uint64_t) info.rows + 1u, &indptr)
+    if (!hdf5::read_dataset_u64_range(matrix, "indptr", 0u, (std::uint64_t) info.rows + 1u, &indptr)
         || !validate_indptr(indptr, (std::uint64_t) info.nnz, error)) {
         goto done;
     }
@@ -209,8 +209,8 @@ inline bool scan_row_nnz(const char *path,
             if (cursor < chunk_begin || cursor >= chunk_end) {
                 chunk_begin = cursor;
                 chunk_end = std::min<std::uint64_t>(chunk_begin + chunk_elems, indptr.back());
-                if (!h5ad::read_dataset_u64_range(matrix, "indices", chunk_begin, chunk_end - chunk_begin, &indices)
-                    || !h5ad::read_dataset_double_range(matrix, "data", chunk_begin, chunk_end - chunk_begin, &values)
+                if (!hdf5::read_dataset_u64_range(matrix, "indices", chunk_begin, chunk_end - chunk_begin, &indices)
+                    || !hdf5::read_dataset_double_range(matrix, "data", chunk_begin, chunk_end - chunk_begin, &values)
                     || indices.size() != values.size()) {
                     set_error(error, "failed to read 10x h5 sparse payload");
                     goto done;
@@ -261,7 +261,7 @@ inline bool load_barcodes(const char *path, common::barcode_table *barcodes, std
         goto done;
     }
     matrix = H5Gopen2(file, "/matrix", H5P_DEFAULT);
-    if (matrix < 0 || !h5ad::read_dataset_string_column(matrix, "barcodes", &values)) {
+    if (matrix < 0 || !hdf5::read_dataset_string_column(matrix, "barcodes", &values)) {
         set_error(error, "failed to read 10x h5 barcodes");
         goto done;
     }
@@ -303,9 +303,9 @@ inline bool load_feature_table(const char *path, common::feature_table *features
     }
     group = H5Gopen2(file, "/matrix/features", H5P_DEFAULT);
     if (group < 0
-        || !h5ad::read_dataset_string_column(group, "id", &ids)
-        || !h5ad::read_dataset_string_column(group, "name", &names)
-        || !h5ad::read_dataset_string_column(group, "feature_type", &types)
+        || !hdf5::read_dataset_string_column(group, "id", &ids)
+        || !hdf5::read_dataset_string_column(group, "name", &names)
+        || !hdf5::read_dataset_string_column(group, "feature_type", &types)
         || ids.count != names.count
         || ids.count != types.count) {
         set_error(error, "failed to read 10x h5 feature id, name, and feature_type columns");
@@ -341,7 +341,7 @@ inline bool allocate_compressed_window(const matrix_info &info,
                                        unsigned long num_parts,
                                        unsigned long part_begin,
                                        unsigned long part_end,
-                                       sharded<sparse::compressed> *out) {
+                                       sharded<::cellshard::compressed> *out) {
     if (out == nullptr || part_begin >= part_end || part_end > num_parts) return false;
     if (info.rows > (unsigned long) std::numeric_limits<::cellshard::types::dim_t>::max()
         || info.cols > (unsigned long) std::numeric_limits<::cellshard::types::dim_t>::max()) return false;
@@ -355,13 +355,13 @@ inline bool allocate_compressed_window(const matrix_info &info,
         const unsigned long rows = row_offsets[global_part + 1ul] - row_offsets[global_part];
         if (rows > (unsigned long) std::numeric_limits<::cellshard::types::dim_t>::max()
             || part_nnz[global_part] > (unsigned long) std::numeric_limits<::cellshard::types::nnz_t>::max()) return false;
-        sparse::compressed *part = new sparse::compressed;
-        sparse::init(part,
+        ::cellshard::compressed *part = new ::cellshard::compressed;
+        init(part,
                      (::cellshard::types::dim_t) rows,
                      (::cellshard::types::dim_t) info.cols,
                      (::cellshard::types::nnz_t) part_nnz[global_part],
-                     sparse::compressed_by_row);
-        if (!sparse::allocate(part)) {
+                     ::cellshard::compressed_by_row);
+        if (!allocate(part)) {
             delete part;
             clear(out);
             return false;
@@ -382,7 +382,7 @@ inline bool load_part_window_compressed(const char *path,
                                         unsigned long num_parts,
                                         unsigned long part_begin,
                                         unsigned long part_end,
-                                        sharded<sparse::compressed> *out,
+                                        sharded<::cellshard::compressed> *out,
                                         std::string *error) {
     hid_t file = (hid_t) -1;
     hid_t matrix = (hid_t) -1;
@@ -412,7 +412,7 @@ inline bool load_part_window_compressed(const char *path,
     {
         const unsigned long row_begin = row_offsets[part_begin];
         const unsigned long row_end = row_offsets[part_end];
-        if (!h5ad::read_dataset_u64_range(matrix, "indptr", (std::uint64_t) row_begin, (std::uint64_t) (row_end - row_begin + 1ul), &indptr)
+        if (!hdf5::read_dataset_u64_range(matrix, "indptr", (std::uint64_t) row_begin, (std::uint64_t) (row_end - row_begin + 1ul), &indptr)
             || indptr.empty()) {
             set_error(error, "failed to read 10x h5 indptr window");
             goto done;
@@ -420,15 +420,15 @@ inline bool load_part_window_compressed(const char *path,
         const std::uint64_t nnz_begin = indptr.front();
         const std::uint64_t nnz_count = indptr.back() - indptr.front();
         for (std::uint64_t &ptr : indptr) ptr -= nnz_begin;
-        if (!h5ad::read_dataset_u64_range(matrix, "indices", nnz_begin, nnz_count, &indices)
-            || !h5ad::read_dataset_double_range(matrix, "data", nnz_begin, nnz_count, &values)
+        if (!hdf5::read_dataset_u64_range(matrix, "indices", nnz_begin, nnz_count, &indices)
+            || !hdf5::read_dataset_double_range(matrix, "data", nnz_begin, nnz_count, &values)
             || indices.size() != values.size()) {
             set_error(error, "failed to read 10x h5 sparse payload window");
             goto done;
         }
         for (unsigned long global_part = part_begin; global_part < part_end; ++global_part) {
             const unsigned long local_part = global_part - part_begin;
-            sparse::compressed *part = out->parts[local_part];
+            ::cellshard::compressed *part = out->parts[local_part];
             const unsigned long local_row_begin = row_offsets[global_part] - row_begin;
             const unsigned long local_row_end = row_offsets[global_part + 1ul] - row_begin;
             std::uint64_t running = 0u;
@@ -447,7 +447,7 @@ inline bool load_part_window_compressed(const char *path,
                     goto done;
                 }
                 part->minorIdx[(std::size_t) (i - part_nnz_begin)] = (::cellshard::types::idx_t) feature;
-                part->val[(std::size_t) (i - part_nnz_begin)] = __float2half((float) values[(std::size_t) i]);
+                part->val[(std::size_t) (i - part_nnz_begin)] = ::cellerator::real::store_f16_storage((float) values[(std::size_t) i]);
             }
         }
     }
@@ -467,16 +467,16 @@ inline bool load_part_window_coo(const char *path,
                                  unsigned long num_parts,
                                  unsigned long part_begin,
                                  unsigned long part_end,
-                                 sharded<sparse::coo> *out,
+                                 sharded<::cellshard::triplet> *out,
                                  std::string *error) {
-    sharded<sparse::compressed> compressed;
+    sharded<::cellshard::compressed> compressed;
     bool ok = false;
     init(&compressed);
     if (!mtx::allocate_part_window_coo(h, row_offsets, part_nnz, num_parts, part_begin, part_end, out)) return false;
     if (!load_part_window_compressed(path, h, row_offsets, part_nnz, num_parts, part_begin, part_end, &compressed, error)) goto done;
     for (unsigned long p = 0; p < compressed.num_partitions; ++p) {
-        sparse::compressed *src = compressed.parts[p];
-        sparse::coo *dst = out->parts[p];
+        ::cellshard::compressed *src = compressed.parts[p];
+        ::cellshard::triplet *dst = out->parts[p];
         for (::cellshard::types::dim_t row = 0; row < src->rows; ++row) {
             for (::cellshard::types::ptr_t cursor = src->majorPtr[row]; cursor < src->majorPtr[row + 1u]; ++cursor) {
                 dst->rowIdx[cursor] = row;

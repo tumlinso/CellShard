@@ -17,7 +17,7 @@ static inline std::uint64_t mix_signature(std::uint64_t seed, std::uint64_t valu
     return seed;
 }
 
-static inline int build_shard_column_maps(const std::vector<sparse::blocked_ell> &parts,
+static inline int build_shard_column_maps(const std::vector<::cellerator::tensor::base::blocked_ell> &parts,
                                           std::uint32_t cols,
                                           owned_buffer<std::uint32_t> *exec_to_canonical,
                                           owned_buffer<std::uint32_t> *canonical_to_exec) {
@@ -34,14 +34,14 @@ static inline int build_shard_column_maps(const std::vector<sparse::blocked_ell>
         signatures[(std::size_t) col].hash_b = 1099511628211ull;
         signatures[(std::size_t) col].min_row_block = std::numeric_limits<std::uint32_t>::max();
     }
-    for (const sparse::blocked_ell &part : parts) {
-        const std::uint32_t row_block_count = cellshard::sparse::row_block_count(&part);
-        const std::uint32_t width_blocks = cellshard::sparse::ell_width_blocks(&part);
+    for (const ::cellerator::tensor::base::blocked_ell &part : parts) {
+        const std::uint32_t row_block_count = ::cellerator::tensor::base::row_block_count(&part);
+        const std::uint32_t width_blocks = ell_width_blocks(&part);
         for (std::uint32_t row_block = 0u; row_block < row_block_count; ++row_block, ++global_row_block) {
             const std::uint32_t rows_in_block = std::min<std::uint32_t>(part.block_size, part.rows - row_block * part.block_size);
             for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
                 const cellshard::types::idx_t block_col = part.blockColIdx[(std::size_t) row_block * width_blocks + slot];
-                if (block_col == cellshard::sparse::blocked_ell_invalid_col) continue;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (std::uint32_t col_in_block = 0u; col_in_block < part.block_size; ++col_in_block) {
                     const std::uint32_t col = (std::uint32_t) block_col * part.block_size + col_in_block;
                     bool seen = false;
@@ -87,21 +87,21 @@ static inline int build_shard_column_maps(const std::vector<sparse::blocked_ell>
     return 1;
 }
 
-static inline int choose_bucket_count_for_part_host_exact(const sparse::blocked_ell *part,
+static inline int choose_bucket_count_for_part_host_exact(const ::cellerator::tensor::base::blocked_ell *part,
                                                           std::uint32_t *bucket_count_out) {
-    const std::uint32_t row_blocks = part != nullptr ? cellshard::sparse::row_block_count(part) : 0u;
+    const std::uint32_t row_blocks = part != nullptr ? row_block_count(part) : 0u;
     const std::uint32_t max_buckets = std::min<std::uint32_t>(8u, row_blocks);
     cellshard::bucketed_blocked_ell_partition trial;
     std::uint32_t best_buckets = 1u;
     std::uint64_t best_bytes = std::numeric_limits<std::uint64_t>::max();
     if (part == nullptr || bucket_count_out == nullptr) return 0;
-    cellshard::init(&trial);
+    init(&trial);
     for (std::uint32_t buckets = 1u; buckets <= std::max<std::uint32_t>(1u, max_buckets); ++buckets) {
         std::uint64_t bytes = 0u;
-        cellshard::clear(&trial);
-        cellshard::init(&trial);
+        clear(&trial);
+        init(&trial);
         if (!cellshard::build_bucketed_blocked_ell_partition(&trial, part, buckets, &bytes)) {
-            cellshard::clear(&trial);
+            clear(&trial);
             return 0;
         }
         if (bytes < best_bytes || (bytes == best_bytes && buckets < best_buckets)) {
@@ -109,12 +109,12 @@ static inline int choose_bucket_count_for_part_host_exact(const sparse::blocked_
             best_buckets = buckets;
         }
     }
-    cellshard::clear(&trial);
+    clear(&trial);
     *bucket_count_out = best_buckets;
     return 1;
 }
 
-static inline std::uint64_t estimate_bucketed_bytes_from_gpu_plan(const sparse::blocked_ell *part,
+static inline std::uint64_t estimate_bucketed_bytes_from_gpu_plan(const ::cellerator::tensor::base::blocked_ell *part,
                                                                   const cellshard::bucket::blocked_ell_bucket_plan &plan,
                                                                   std::uint32_t bucket_count) {
     const std::uint32_t row_block_count = (std::uint32_t) plan.row_block_order.size();
@@ -140,16 +140,16 @@ static inline std::uint64_t estimate_bucketed_bytes_from_gpu_plan(const sparse::
     return bytes;
 }
 
-static inline int choose_bucket_count_for_part(const sparse::blocked_ell *part,
+static inline int choose_bucket_count_for_part(const ::cellerator::tensor::base::blocked_ell *part,
                                                int device,
                                                std::uint32_t *bucket_count_out) {
     static thread_local cellshard::bucket::blocked_ell_bucket_workspace ws;
     static thread_local int ws_ready = 0;
     cellshard::bucket::blocked_ell_bucket_plan plan;
-    const std::uint32_t row_blocks = part != nullptr ? cellshard::sparse::row_block_count(part) : 0u;
+    const std::uint32_t row_blocks = part != nullptr ? row_block_count(part) : 0u;
     const std::uint32_t max_buckets = std::min<std::uint32_t>(8u, row_blocks);
     const std::uint64_t original_bytes =
-        (std::uint64_t) cellshard::packed_bytes((const sparse::blocked_ell *) nullptr,
+        (std::uint64_t) cellshard::packed_bytes((const ::cellerator::tensor::base::blocked_ell *) nullptr,
                                                 part != nullptr ? part->rows : 0u,
                                                 part != nullptr ? part->cols : 0u,
                                                 part != nullptr ? part->nnz : 0u,

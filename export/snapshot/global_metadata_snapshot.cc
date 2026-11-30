@@ -18,8 +18,8 @@ bool load_owner_snapshot_impl(const char *path,
     cellshard::shard_storage storage;
     cellshard::dataset_execution_view execution{};
     cellshard::dataset_runtime_service_view runtime{};
-    cellshard::init(&matrix);
-    cellshard::init(&storage);
+    init(&matrix);
+    init(&storage);
 
     const auto fail = [&](const std::string &message) {
         clear_loaded_view(&matrix, &storage);
@@ -53,9 +53,9 @@ bool load_dataset_global_metadata_snapshot(const char *path,
     if (!load_dataset_summary(path, &out->summary, error)) return false;
 
     if (out->summary.matrix_format == "blocked_ell") {
-        if (!load_owner_snapshot_impl<cellshard::sparse::blocked_ell>(path, "blocked-ELL", out, error)) return false;
+        if (!load_owner_snapshot_impl<::cellerator::tensor::base::blocked_ell>(path, "blocked-ELL", out, error)) return false;
     } else if (out->summary.matrix_format == "sliced_ell") {
-        if (!load_owner_snapshot_impl<cellshard::sparse::sliced_ell>(path, "sliced-ELL", out, error)) return false;
+        if (!load_owner_snapshot_impl<::cellerator::tensor::base::sliced_ell>(path, "sliced-ELL", out, error)) return false;
     } else {
         set_error(error, "unsupported matrix_format for owner metadata bootstrap: " + out->summary.matrix_format);
         return false;

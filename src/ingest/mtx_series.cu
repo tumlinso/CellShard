@@ -673,10 +673,10 @@ static std::uint64_t sliced_bytes_from_aux(std::uint32_t slice_count, std::uint6
     const std::uint64_t widths_bytes = (std::uint64_t) slice_count * sizeof(std::uint32_t);
     const std::uint64_t col_bytes = slots * sizeof(cs::types::idx_t);
     const std::uint64_t val_bytes = slots * sizeof(real::storage_t);
-    return sizeof(cs::sparse::sliced_ell) + offsets_bytes + widths_bytes + col_bytes + val_bytes;
+    return sizeof(::cellerator::tensor::base::sliced_ell) + offsets_bytes + widths_bytes + col_bytes + val_bytes;
 }
 
-static void allocate_sliced_part(cs::sparse::sliced_ell *sliced,
+static void allocate_sliced_part(::cellerator::tensor::base::sliced_ell *sliced,
                                  const dataset_plan &d,
                                  std::uint64_t local_part,
                                  std::uint32_t slice_rows,
@@ -692,8 +692,8 @@ static void allocate_sliced_part(cs::sparse::sliced_ell *sliced,
         throw std::runtime_error(d.id + ": partition exceeds CellShard u32 limits");
     }
     sliced_total_slots(d.row_nnz, begin, end, slice_rows, offsets, widths);
-    cs::sparse::init(sliced, (cs::types::dim_t) rows, (cs::types::dim_t) feature_count, (cs::types::nnz_t) d.part_nnz[(std::size_t) local_part]);
-    if (!cs::sparse::allocate(sliced, (cs::types::u32) widths->size(), offsets->data(), widths->data())) {
+    init(sliced, (cs::types::dim_t) rows, (cs::types::dim_t) feature_count, (cs::types::nnz_t) d.part_nnz[(std::size_t) local_part]);
+    if (!allocate(sliced, (cs::types::u32) widths->size(), offsets->data(), widths->data())) {
         throw std::runtime_error(d.id + ": failed to allocate sliced part");
     }
     slice_bases->assign(widths->size(), 0u);
@@ -717,14 +717,14 @@ static void append_dataset_parts_streaming(const options &opts,
                                            std::uint64_t *canonical_bytes_sum,
                                            std::uint64_t *bucketed_bytes_sum) {
     if (!gpu_ids.empty()) (void) cudaSetDevice(gpu_ids[worker_id % gpu_ids.size()]);
-    cs::sparse::sliced_ell sliced;
+    ::cellerator::tensor::base::sliced_ell sliced;
     std::vector<std::uint32_t> offsets, widths, write_counts;
     std::vector<std::uint64_t> slice_bases;
     std::uint64_t local_part = 0, written_in_part = 0;
     timer part_timer;
 
     auto allocate_current = [&]() {
-        cs::sparse::init(&sliced);
+        init(&sliced);
         allocate_sliced_part(&sliced, d, local_part, opts.slice_rows, feature_count, &offsets, &widths, &slice_bases, &write_counts);
         written_in_part = 0;
         part_timer = timer{};
@@ -733,25 +733,25 @@ static void append_dataset_parts_streaming(const options &opts,
         const std::uint64_t expected = d.part_nnz[(std::size_t) local_part];
         const std::uint64_t global_part = d.global_part_begin + local_part;
         if (written_in_part != expected) {
-            cs::sparse::clear(&sliced);
+            clear(&sliced);
             throw std::runtime_error(d.id + ": partition fill nnz mismatch");
         }
         std::uint64_t bucketed_bytes = 0;
         std::uint32_t bucket_count = 1;
         cs::bucketed_sliced_ell_partition bucketed;
-        cs::init(&bucketed);
-        const std::uint64_t canonical_bytes = (std::uint64_t) cs::sparse::bytes(&sliced);
+        init(&bucketed);
+        const std::uint64_t canonical_bytes = (std::uint64_t) bytes(&sliced);
         if (!cs::choose_bucket_count_for_sliced_ell_partition(&sliced, &bucket_count, &bucketed_bytes)
             || !cs::build_bucketed_sliced_ell_partition(&bucketed, &sliced, bucket_count, &bucketed_bytes)) {
-            cs::clear(&bucketed);
-            cs::sparse::clear(&sliced);
+            clear(&bucketed);
+            clear(&sliced);
             throw std::runtime_error(d.id + ": optimized sliced partition build failed");
         }
         {
             std::lock_guard<std::mutex> lock(*write_mutex);
             if (!cs::append_sliced_ell_partition_h5(opts.output_path.c_str(), (unsigned long) global_part, &bucketed)) {
-                cs::clear(&bucketed);
-                cs::sparse::clear(&sliced);
+                clear(&bucketed);
+                clear(&sliced);
                 throw std::runtime_error(d.id + ": optimized sliced partition append failed");
             }
             std::cerr << "appended part=" << global_part
@@ -761,7 +761,7 @@ static void append_dataset_parts_streaming(const options &opts,
                       << " gpu=" << (!gpu_ids.empty() ? gpu_ids[worker_id % gpu_ids.size()] : 0)
                       << " rows=" << sliced.rows
                       << " nnz=" << sliced.nnz
-                      << " slots=" << cs::sparse::total_slots(&sliced)
+                      << " slots=" << ::cellerator::tensor::base::total_slots(&sliced)
                       << " chosen_buckets=" << bucket_count
                       << " segments=" << bucketed.segment_count
                       << " canonical_bytes=" << canonical_bytes
@@ -774,8 +774,8 @@ static void append_dataset_parts_streaming(const options &opts,
         (*part_execution_bytes)[(std::size_t) global_part] = bucketed_bytes;
         *canonical_bytes_sum += canonical_bytes;
         *bucketed_bytes_sum += bucketed_bytes;
-        cs::clear(&bucketed);
-        cs::sparse::clear(&sliced);
+        clear(&bucketed);
+        clear(&sliced);
         ++local_part;
     };
 
@@ -789,7 +789,7 @@ static void append_dataset_parts_streaming(const options &opts,
         std::uint64_t feature = 0, cell = 0, value = 0;
         if (!input.read_u64(&feature) || !input.read_u64(&cell) || !input.read_u64(&value)) {
             std::fclose(fp);
-            cs::sparse::clear(&sliced);
+            clear(&sliced);
             throw std::runtime_error(d.id + ": truncated stream during fill");
         }
         const std::uint64_t local_cell = cell - 1u;
@@ -809,7 +809,7 @@ static void append_dataset_parts_streaming(const options &opts,
         const std::uint32_t slot = write_counts[(std::size_t) row]++;
         if (slot >= widths[(std::size_t) slice]) {
             std::fclose(fp);
-            cs::sparse::clear(&sliced);
+            clear(&sliced);
             throw std::runtime_error(d.id + ": row write exceeded planned slice width");
         }
         const std::uint64_t idx = slice_bases[(std::size_t) slice] + (std::uint64_t) row_in_slice * widths[(std::size_t) slice] + slot;
@@ -980,7 +980,7 @@ int convert_to_optimized_sliced_ell_csh5(const options &input_opts, stats *out_s
             part_rows.push_back(rows);
             part_nnz.push_back(d.part_nnz[(std::size_t) p]);
             part_axes.push_back(0u);
-            part_aux.push_back(cs::sparse::pack_sliced_ell_aux((cs::types::u32) widths.size(), (cs::types::u32) slots));
+            part_aux.push_back(::cellerator::tensor::base::pack_sliced_ell_aux((cs::types::u32) widths.size(), (cs::types::u32) slots));
             part_row_offsets.push_back(part_row_offsets.back() + rows);
             part_dataset_ids.push_back((std::uint32_t) dataset_i);
             part_codec_ids.push_back(0u);
@@ -1029,7 +1029,7 @@ int convert_to_optimized_sliced_ell_csh5(const options &input_opts, stats *out_s
     cs::dataset_codec_descriptor codec{};
     codec.codec_id = 0u;
     codec.family = cs::dataset_codec_family_sliced_ell;
-    codec.value_code = (std::uint32_t) real::code_of<real::storage_t>::code;
+    codec.value_code = (std::uint32_t) real::storage_code;
     codec.bits = (std::uint32_t) (sizeof(real::storage_t) * 8u);
 
     cs::dataset_layout_view layout{};
@@ -1179,7 +1179,7 @@ int convert_to_optimized_sliced_ell_csh5(const options &input_opts, stats *out_s
     }
 
     cs::dataset_runtime_service_view runtime_service{};
-    cs::init(&runtime_service);
+    init(&runtime_service);
     runtime_service.service_mode = cs::dataset_runtime_service_mode_local_cache;
     runtime_service.live_write_mode = cs::dataset_live_write_mode_read_only;
     runtime_service.prefer_pack_delivery = 1u;

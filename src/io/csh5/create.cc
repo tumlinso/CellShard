@@ -240,12 +240,12 @@ inline int create_dataset_blocked_ell_h5_impl(const char *filename,
                                             filename,
                                             layout,
                                             datasets,
-                                            matrix_traits<sparse::blocked_ell>::matrix_format_name(),
+                                            matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name(),
                                             optimized_payload_only ? payload_layout_optimized_blocked_ell
                                                                    : payload_layout_shard_packed)) {
         goto done;
     }
-    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<sparse::blocked_ell>::matrix_format_name()) : (hid_t) -1;
+    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name()) : (hid_t) -1;
     if (payload < 0) goto done;
 
     if (!write_common_matrix_tables(matrix, layout, partition_aux.data(), partition_axes.data())
@@ -498,11 +498,11 @@ int create_dataset_dense_h5(const char *filename,
                                             filename,
                                             layout,
                                             datasets,
-                                            matrix_traits<dense>::matrix_format_name(),
+                                            matrix_traits<::cellshard::dense>::matrix_format_name(),
                                             payload_layout_shard_packed)) {
         goto done;
     }
-    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<dense>::matrix_format_name()) : (hid_t) -1;
+    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<::cellshard::dense>::matrix_format_name()) : (hid_t) -1;
     if (payload < 0) goto done;
 
     if (!write_common_matrix_tables(matrix, layout, partition_aux.data(), partition_axes.data())
@@ -548,7 +548,7 @@ int create_dataset_sliced_ell_h5(const char *filename,
     partition_aux.assign((std::size_t) layout->num_partitions, 0u);
     partition_axes.assign((std::size_t) layout->num_partitions, 0u);
     for (std::uint32_t i = 0u; i < layout->num_partitions; ++i) {
-        const std::uint64_t total_slots = sparse::unpack_sliced_ell_total_slots((unsigned long) layout->partition_aux[i]);
+        const std::uint64_t total_slots = ::cellerator::tensor::base::unpack_sliced_ell_total_slots((unsigned long) layout->partition_aux[i]);
         if (layout->partition_rows[i] > dim_limit) {
             ok = fail_dataset_u32_limit(filename, "part", i, "rows", layout->partition_rows[i], dim_limit);
             goto done;
@@ -574,11 +574,11 @@ int create_dataset_sliced_ell_h5(const char *filename,
                                             filename,
                                             layout,
                                             datasets,
-                                            matrix_traits<sparse::sliced_ell>::matrix_format_name(),
+                                            matrix_traits<::cellerator::tensor::base::sliced_ell>::matrix_format_name(),
                                             payload_layout_optimized_sliced_ell)) {
         goto done;
     }
-    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<sparse::sliced_ell>::matrix_format_name()) : (hid_t) -1;
+    payload = payload_root >= 0 ? create_group(payload_root, matrix_traits<::cellerator::tensor::base::sliced_ell>::matrix_format_name()) : (hid_t) -1;
     if (payload < 0) goto done;
 
     if (!write_common_matrix_tables(matrix, layout, partition_aux.data(), partition_axes.data())

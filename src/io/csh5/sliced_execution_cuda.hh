@@ -12,7 +12,7 @@ struct sliced_execution_cuda_layout {
 };
 
 int fill_bucketed_sliced_execution_partition_cuda(bucketed_sliced_ell_partition *out,
-                                                  const sparse::sliced_ell *part,
+                                                  const ::cellerator::tensor::base::sliced_ell *part,
                                                   const sliced_execution_cuda_layout *layout);
 
 } // namespace cellshard

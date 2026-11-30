@@ -1,7 +1,8 @@
 #include "../../../include/CellShard/io/cshard.hh"
+#include <Cellerator/common/real/fp16.cuh>
 
-#include "../../../include/CellShard/formats/blocked_ell.cuh"
-#include "../../../include/CellShard/formats/sliced_ell.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
+#include <Cellerator/tensor/base/sliced_ell.cuh>
 #include "../../../include/CellShard/io/csh5/api.cuh"
 #include "../../../include/CellShard/runtime/host/sharded_host.cuh"
 #include "../../../include/CellShard/runtime/storage/disk.cuh"
@@ -528,7 +529,7 @@ std::uint32_t add_csr_matrix(file_plan *plan,
     for (std::size_t i = 0u; i < csr.indices.size(); ++i) {
         if (csr.indices[i] < 0 || (std::uint64_t) csr.indices[i] >= csr.cols) throw std::runtime_error("CSR column index out of range");
         col_idx[i] = (std::uint32_t) csr.indices[i];
-        values[i] = __float2half(csr.data[i]);
+        values[i] = ::cellerator::real::store_f16_storage(csr.data[i]);
     }
     spec::matrix_descriptor desc{};
     desc.matrix_id = matrix_id;
@@ -624,14 +625,14 @@ table_view table_from_summary_var(const exporting::dataset_summary &summary,
 bool add_blocked_part(file_plan *plan,
                       std::uint32_t partition_id,
                       std::uint64_t row_begin,
-                      const sparse::blocked_ell *part,
+                      const ::cellerator::tensor::base::blocked_ell *part,
                       std::string *error) {
     if (plan == nullptr || part == nullptr) {
         set_error(error, "blocked-ELL partition is null");
         return false;
     }
     const std::uint64_t block_idx_count =
-        (std::uint64_t) sparse::row_block_count(part) * (std::uint64_t) sparse::ell_width_blocks(part);
+        (std::uint64_t) row_block_count(part) * (std::uint64_t) ell_width_blocks(part);
     const std::uint64_t value_count = (std::uint64_t) part->rows * (std::uint64_t) part->ell_cols;
     spec::matrix_descriptor desc{};
     desc.matrix_id = partition_id;
@@ -644,7 +645,7 @@ bool add_blocked_part(file_plan *plan,
     desc.cols = part->cols;
     desc.nnz = part->nnz;
     desc.block_size = part->block_size;
-    desc.ell_width = sparse::ell_width_blocks(part);
+    desc.ell_width = ell_width_blocks(part);
     desc.aux0 = part->ell_cols;
     desc.section_a_id = add_payload(plan,
                                     spec::section_kind_blocked_ell_block_col_idx,
@@ -663,13 +664,13 @@ bool add_blocked_part(file_plan *plan,
 bool add_sliced_part(file_plan *plan,
                      std::uint32_t partition_id,
                      std::uint64_t row_begin,
-                     const sparse::sliced_ell *part,
+                     const ::cellerator::tensor::base::sliced_ell *part,
                      std::string *error) {
     if (plan == nullptr || part == nullptr) {
         set_error(error, "sliced-ELL partition is null");
         return false;
     }
-    const std::uint64_t slot_count = sparse::total_slots(part);
+    const std::uint64_t slot_count = ::cellerator::tensor::base::total_slots(part);
     spec::matrix_descriptor desc{};
     desc.matrix_id = partition_id;
     desc.partition_id = partition_id;
@@ -771,7 +772,7 @@ void append_sliced_shard_row(const bucketed_sliced_ell_shard &shard,
                              exporting::csr_matrix_export *out);
 
 void append_row_value(exporting::csr_matrix_export *out, std::uint32_t col, const real::storage_t &raw) {
-    const float value = __half2float(raw);
+    const float value = ::cellerator::real::load_f16_storage(raw);
     if (value == 0.0f) return;
     out->indices.push_back((std::int64_t) col);
     out->data.push_back(value);
@@ -795,7 +796,7 @@ void append_blocked_row_from_file(const std::string &path,
     if (!values.empty() && !read_exact_at(path, val_offset, values.data(), values.size())) throw_format("failed to read blocked-ELL values");
     for (std::uint64_t slot = 0u; slot < width; ++slot) {
         const std::uint32_t stored = block_idx[(std::size_t) slot];
-        if (stored == sparse::blocked_ell_invalid_col) continue;
+        if (stored == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
         for (std::uint64_t col_in_block = 0u; col_in_block < block; ++col_in_block) {
             const std::uint64_t col = (std::uint64_t) stored * block + col_in_block;
             if (col >= matrix.cols) continue;
@@ -839,7 +840,7 @@ void append_sliced_row_from_file(const std::string &path,
     }
     for (std::uint64_t slot = 0u; slot < width; ++slot) {
         const std::uint32_t col = cols[(std::size_t) slot];
-        if (col == sparse::sliced_ell_invalid_col || col >= matrix.cols) continue;
+        if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= matrix.cols) continue;
         append_row_value(out, col, values[(std::size_t) slot]);
     }
 }
@@ -881,9 +882,9 @@ void append_blocked_shard_row(const bucketed_blocked_ell_shard &shard,
     const bucketed_blocked_ell_partition *part = find_blocked_partition(shard, local_row, &target_partition_row);
     if (part == nullptr) throw_format("optimized Blocked-ELL row is outside shard partition offsets");
     for (std::uint32_t segment = 0u; segment < part->segment_count; ++segment) {
-        const sparse::blocked_ell *seg = part->segments + segment;
+        const ::cellerator::tensor::base::blocked_ell *seg = part->segments + segment;
         const std::uint32_t block_size = seg->block_size;
-        const std::uint32_t width_blocks = sparse::ell_width_blocks(seg);
+        const std::uint32_t width_blocks = ell_width_blocks(seg);
         const std::uint32_t exec_row_base = part->segment_row_offsets[segment];
         if (block_size == 0u || seg->ell_cols != width_blocks * block_size) {
             throw_format("optimized Blocked-ELL segment has inconsistent block metadata");
@@ -893,7 +894,7 @@ void append_blocked_shard_row(const bucketed_blocked_ell_shard &shard,
             const std::uint32_t row_block = row / block_size;
             for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
                 const types::idx_t block_col = seg->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                     const std::uint32_t exec_col = (std::uint32_t) block_col * block_size + col_in_block;
                     if (exec_col >= part->cols) continue;
@@ -918,7 +919,7 @@ void append_sliced_shard_row(const bucketed_sliced_ell_shard &shard,
     const bucketed_sliced_ell_partition *part = find_sliced_partition(shard, local_row, &target_partition_row);
     if (part == nullptr) throw_format("optimized Sliced-ELL row is outside shard partition offsets");
     for (std::uint32_t segment = 0u; segment < part->segment_count; ++segment) {
-        const sparse::sliced_ell *seg = part->segments + segment;
+        const ::cellerator::tensor::base::sliced_ell *seg = part->segments + segment;
         const std::uint32_t width = seg->slice_count != 0u ? seg->slice_widths[0] : 0u;
         const std::uint32_t exec_row_base = part->segment_row_offsets[segment];
         for (std::uint32_t row = 0u; row < seg->rows; ++row) {
@@ -926,7 +927,7 @@ void append_sliced_shard_row(const bucketed_sliced_ell_shard &shard,
             const std::size_t base = (std::size_t) row * width;
             for (std::uint32_t slot = 0u; slot < width; ++slot) {
                 const std::uint32_t col = seg->col_idx[base + slot];
-                if (col == sparse::sliced_ell_invalid_col) continue;
+                if (col == ::cellerator::tensor::base::sliced_ell_invalid_col) continue;
                 if (col >= shard.cols) throw_format("optimized Sliced-ELL column index is out of bounds");
                 append_row_value(out, col, seg->val[base + slot]);
             }
@@ -2052,7 +2053,7 @@ bool convert_csh5_to_cshard(const std::string &input_path,
     const table_view var = table_from_summary_var(summary, var_columns);
 
     if (summary.matrix_format == "blocked_ell") {
-        sharded<sparse::blocked_ell> view;
+        sharded<::cellerator::tensor::base::blocked_ell> view;
         shard_storage storage;
         init(&view);
         init(&storage);
@@ -2087,7 +2088,7 @@ bool convert_csh5_to_cshard(const std::string &input_path,
     }
 
     if (summary.matrix_format == "sliced_ell") {
-        sharded<sparse::sliced_ell> view;
+        sharded<::cellerator::tensor::base::sliced_ell> view;
         shard_storage storage;
         init(&view);
         init(&storage);

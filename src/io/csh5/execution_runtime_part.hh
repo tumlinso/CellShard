@@ -17,7 +17,7 @@ inline int load_optimized_partition_blob(std::FILE *fp, bucketed_blocked_ell_par
     if (!read_sharded_block(fp, &part->cols, sizeof(part->cols), 1u)) return 0;
     if (!read_sharded_block(fp, &part->nnz, sizeof(part->nnz), 1u)) return 0;
     if (!read_sharded_block(fp, &part->segment_count, sizeof(part->segment_count), 1u)) return 0;
-    part->segments = part->segment_count != 0u ? (sparse::blocked_ell *) std::calloc((std::size_t) part->segment_count, sizeof(sparse::blocked_ell)) : 0;
+    part->segments = part->segment_count != 0u ? (::cellerator::tensor::base::blocked_ell *) std::calloc((std::size_t) part->segment_count, sizeof(::cellerator::tensor::base::blocked_ell)) : 0;
     part->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) part->segment_count + 1u, sizeof(std::uint32_t));
     part->exec_to_canonical_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
     part->canonical_to_exec_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
@@ -26,7 +26,7 @@ inline int load_optimized_partition_blob(std::FILE *fp, bucketed_blocked_ell_par
         clear(part);
         return 0;
     }
-    for (segment = 0u; segment < part->segment_count; ++segment) sparse::init(part->segments + segment);
+    for (segment = 0u; segment < part->segment_count; ++segment) init(part->segments + segment);
     if (!read_packed_u32_array(fp, part->segment_row_offsets, (std::size_t) part->segment_count + 1u, 0)) {
         clear(part);
         return 0;
@@ -203,7 +203,7 @@ inline int load_sliced_execution_partition_blob(std::FILE *fp, bucketed_sliced_e
     if (!read_sharded_block(fp, &part->nnz, sizeof(part->nnz), 1u)) return 0;
     if (!read_sharded_block(fp, &part->segment_count, sizeof(part->segment_count), 1u)) return 0;
     if (!read_sharded_block(fp, &part->canonical_slice_count, sizeof(part->canonical_slice_count), 1u)) return 0;
-    part->segments = part->segment_count != 0u ? (sparse::sliced_ell *) std::calloc((std::size_t) part->segment_count, sizeof(sparse::sliced_ell)) : 0;
+    part->segments = part->segment_count != 0u ? (::cellerator::tensor::base::sliced_ell *) std::calloc((std::size_t) part->segment_count, sizeof(::cellerator::tensor::base::sliced_ell)) : 0;
     part->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) part->segment_count + 1u, sizeof(std::uint32_t));
     part->exec_to_canonical_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
     part->canonical_to_exec_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
@@ -219,7 +219,7 @@ inline int load_sliced_execution_partition_blob(std::FILE *fp, bucketed_sliced_e
         clear(part);
         return 0;
     }
-    for (segment = 0u; segment < part->segment_count; ++segment) sparse::init(part->segments + segment);
+    for (segment = 0u; segment < part->segment_count; ++segment) init(part->segments + segment);
     if (!read_sharded_block(fp, part->segment_row_offsets, sizeof(std::uint32_t), (std::size_t) part->segment_count + 1u)) {
         clear(part);
         return 0;
@@ -273,39 +273,39 @@ inline int find_bucketed_sliced_segment(const bucketed_sliced_ell_partition *par
 }
 
 inline int rebuild_canonical_sliced_partition(const bucketed_sliced_ell_partition *src,
-                                              sparse::sliced_ell *out) {
+                                              ::cellerator::tensor::base::sliced_ell *out) {
     if (src == 0 || out == 0) return 0;
-    sparse::clear(out);
-    sparse::init(out, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(out,
+    clear(out);
+    init(out, src->rows, src->cols, src->nnz);
+    if (!allocate(out,
                           src->canonical_slice_count,
                           src->canonical_slice_row_offsets,
                           src->canonical_slice_widths)) {
-        sparse::clear(out);
+        clear(out);
         return 0;
     }
     for (std::uint32_t exec_row = 0u; exec_row < src->rows; ++exec_row) {
         std::uint32_t segment = 0u, segment_row = 0u;
         const std::uint32_t canonical_row = src->exec_to_canonical_rows != 0 ? src->exec_to_canonical_rows[exec_row] : exec_row;
-        const std::uint32_t dst_slice = sparse::find_slice(out, canonical_row);
+        const std::uint32_t dst_slice = find_slice(out, canonical_row);
         const std::uint32_t dst_row_begin = dst_slice < out->slice_count ? out->slice_row_offsets[dst_slice] : 0u;
         const std::uint32_t dst_width = dst_slice < out->slice_count ? out->slice_widths[dst_slice] : 0u;
         const std::size_t dst_base =
-            sparse::slice_slot_base(out, dst_slice) + (std::size_t) (canonical_row - dst_row_begin) * (std::size_t) dst_width;
+            slice_slot_base(out, dst_slice) + (std::size_t) (canonical_row - dst_row_begin) * (std::size_t) dst_width;
         std::size_t dst_slot = 0u;
         if (!find_bucketed_sliced_segment(src, exec_row, &segment, &segment_row)) {
-            sparse::clear(out);
+            clear(out);
             return 0;
         }
         {
-            const sparse::sliced_ell *seg = src->segments + segment;
+            const ::cellerator::tensor::base::sliced_ell *seg = src->segments + segment;
             const std::uint32_t seg_width = seg->slice_count != 0u ? seg->slice_widths[0] : 0u;
             const std::size_t seg_base = (std::size_t) segment_row * (std::size_t) seg_width;
             for (std::uint32_t slot = 0u; slot < seg_width; ++slot) {
                 const types::idx_t col = seg->col_idx[seg_base + slot];
-                if (col == sparse::sliced_ell_invalid_col) continue;
+                if (col == ::cellerator::tensor::base::sliced_ell_invalid_col) continue;
                 if (dst_slot >= dst_width) {
-                    sparse::clear(out);
+                    clear(out);
                     return 0;
                 }
                 out->col_idx[dst_base + dst_slot] = col;
@@ -408,11 +408,11 @@ inline void close_cached_shard_file(dataset_h5_state *state, unsigned long shard
     }
 }
 
-inline int load_dense_part_from_cspack(sharded<dense> *m,
+inline int load_dense_part_from_cspack(sharded<::cellshard::dense> *m,
                                        dataset_h5_state *state,
                                        unsigned long partition_id) {
     const unsigned long shard_id = state != 0 && state->partition_shard_ids != 0 ? (unsigned long) state->partition_shard_ids[partition_id] : 0ul;
-    dense *part = 0;
+    ::cellshard::dense *part = 0;
     char path[4096];
     std::FILE *fp = 0;
     unsigned char magic[8];
@@ -437,10 +437,10 @@ inline int load_dense_part_from_cspack(sharded<dense> *m,
     if (partition_count != 0u && partition_offsets == 0) goto done;
     if (!read_sharded_block(fp, partition_offsets, sizeof(std::uint64_t), (std::size_t) partition_count)) goto done;
     if (fseeko(fp, (off_t) partition_offsets[local_partition_id], SEEK_SET) != 0) goto done;
-    part = new dense;
+    part = new ::cellshard::dense;
     init(part);
     if (!::cellshard::load(fp, part)) goto done;
-    if (!dense_is_packed_row_major(part)) goto done;
+    if (!::cellshard::dense_is_packed_row_major(part)) goto done;
     if (part->rows != m->partition_rows[partition_id]) goto done;
     if (part->cols != m->cols) goto done;
     if (::cellshard::partition_nnz(part) != m->partition_nnz[partition_id]) goto done;
@@ -490,7 +490,7 @@ inline int load_quantized_blocked_ell_part_from_cspack(sharded<sparse::quantized
     if (!read_sharded_block(fp, partition_offsets, sizeof(std::uint64_t), (std::size_t) partition_count)) goto done;
     if (fseeko(fp, (off_t) partition_offsets[local_partition_id], SEEK_SET) != 0) goto done;
     part = new sparse::quantized_blocked_ell;
-    sparse::init(part);
+    init(part);
     if (!::cellshard::load(fp, part)) goto done;
     if (part->rows != m->partition_rows[partition_id]) goto done;
     if (part->cols != m->cols) goto done;
@@ -505,25 +505,25 @@ done:
     if (fp != 0) std::fclose(fp);
     std::free(partition_offsets);
     if (part != 0) {
-        sparse::clear(part);
+        clear(part);
         delete part;
     }
     return ok;
 }
 #endif
 
-inline int load_sliced_ell_part_from_cspack(sharded<sparse::sliced_ell> *m,
+inline int load_sliced_ell_part_from_cspack(sharded<::cellerator::tensor::base::sliced_ell> *m,
                                                  dataset_h5_state *state,
                                                  unsigned long partition_id) {
     const unsigned long shard_id = state != 0 && state->partition_shard_ids != 0 ? (unsigned long) state->partition_shard_ids[partition_id] : 0ul;
-    sparse::sliced_ell *part = 0;
+    ::cellerator::tensor::base::sliced_ell *part = 0;
     bucketed_sliced_ell_partition stored;
     int ok = 0;
 
     init(&stored);
     if (m == 0 || state == 0 || partition_id >= m->num_partitions) return 0;
-    part = new sparse::sliced_ell;
-    sparse::init(part);
+    part = new ::cellerator::tensor::base::sliced_ell;
+    init(part);
     if (!load_sliced_bucketed_partition_from_cspack(state, shard_id, partition_id, &stored)) goto done;
     if (!rebuild_canonical_sliced_partition(&stored, part)) goto done;
     if (part->rows != m->partition_rows[partition_id]) goto done;
@@ -538,26 +538,26 @@ inline int load_sliced_ell_part_from_cspack(sharded<sparse::sliced_ell> *m,
 done:
     clear(&stored);
     if (part != 0) {
-        sparse::clear(part);
+        clear(part);
         delete part;
     }
     return ok;
 }
 
-inline int load_blocked_ell_part_from_cspack(sharded<sparse::blocked_ell> *m,
+inline int load_blocked_ell_part_from_cspack(sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                      dataset_h5_state *state,
                                                      unsigned long partition_id) {
     const unsigned long shard_id = state != 0 && state->partition_shard_ids != 0 ? (unsigned long) state->partition_shard_ids[partition_id] : 0ul;
     bucketed_blocked_ell_partition stored;
-    sparse::blocked_ell *part = 0;
+    ::cellerator::tensor::base::blocked_ell *part = 0;
     const std::uint32_t block_size =
-        state != 0 ? sparse::unpack_blocked_ell_block_size((unsigned long) state->partition_aux[partition_id]) : 0u;
+        state != 0 ? ::cellerator::tensor::base::unpack_blocked_ell_block_size((unsigned long) state->partition_aux[partition_id]) : 0u;
     int ok = 0;
 
     init(&stored);
     if (m == 0 || state == 0 || partition_id >= m->num_partitions || block_size == 0u) return 0;
-    part = new sparse::blocked_ell;
-    sparse::init(part);
+    part = new ::cellerator::tensor::base::blocked_ell;
+    init(part);
     if (!load_blocked_pack_partition_from_cspack(state, shard_id, partition_id, &stored)) goto done;
     if (!reconstruct_canonical_blocked_ell_part(&stored, stored.exec_to_canonical_cols, block_size, part)) goto done;
     if (part->rows != m->partition_rows[partition_id]) goto done;
@@ -572,28 +572,28 @@ inline int load_blocked_ell_part_from_cspack(sharded<sparse::blocked_ell> *m,
 done:
     clear(&stored);
     if (part != 0) {
-        sparse::clear(part);
+        clear(part);
         delete part;
     }
     return ok;
 }
 
-inline int load_blocked_ell_part_from_optimized_shard(sharded<sparse::blocked_ell> *m,
+inline int load_blocked_ell_part_from_optimized_shard(sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                       dataset_h5_state *state,
                                                       unsigned long partition_id) {
     const unsigned long shard_id = state != 0 && state->partition_shard_ids != 0 ? (unsigned long) state->partition_shard_ids[partition_id] : 0ul;
     const std::uint64_t begin = state != 0 && state->shard_part_begin != 0 ? state->shard_part_begin[shard_id] : 0u;
     const std::uint64_t local_partition = partition_id >= begin ? (partition_id - begin) : std::numeric_limits<std::uint64_t>::max();
-    sparse::blocked_ell *part = 0;
+    ::cellerator::tensor::base::blocked_ell *part = 0;
     const std::uint32_t block_size =
-        state != 0 ? sparse::unpack_blocked_ell_block_size((unsigned long) state->partition_aux[partition_id]) : 0u;
+        state != 0 ? ::cellerator::tensor::base::unpack_blocked_ell_block_size((unsigned long) state->partition_aux[partition_id]) : 0u;
     int ok = 0;
 
     if (m == 0 || state == 0 || partition_id >= m->num_partitions || block_size == 0u) return 0;
     if (!load_optimized_blocked_ell_shard_payload(state, shard_id)) return 0;
     if (local_partition >= state->loaded_optimized_shard.partition_count) return 0;
-    part = new sparse::blocked_ell;
-    sparse::init(part);
+    part = new ::cellerator::tensor::base::blocked_ell;
+    init(part);
     if (!reconstruct_canonical_blocked_ell_part(state->loaded_optimized_shard.partitions + local_partition,
                                                 state->loaded_optimized_shard.exec_to_canonical_cols,
                                                 block_size,
@@ -611,7 +611,7 @@ inline int load_blocked_ell_part_from_optimized_shard(sharded<sparse::blocked_el
 
 done:
     if (part != 0) {
-        sparse::clear(part);
+        clear(part);
         delete part;
     }
     return ok;
@@ -695,7 +695,7 @@ inline int materialize_blocked_ell_cspack_impl(shard_storage *s, dataset_h5_stat
     const std::uint64_t begin = state != 0 && state->shard_part_begin != 0 ? state->shard_part_begin[shard_id] : 0u;
     const std::uint64_t end = state != 0 && state->shard_part_end != 0 ? state->shard_part_end[shard_id] : 0u;
     const std::uint64_t partition_count = end >= begin ? (end - begin) : 0u;
-    sparse::blocked_ell **parts = 0;
+    ::cellerator::tensor::base::blocked_ell **parts = 0;
     bucketed_blocked_ell_partition *exec_parts = 0;
     const bucketed_blocked_ell_shard *optimized_shard = 0;
     std::uint64_t *partition_offsets = 0;
@@ -719,7 +719,7 @@ inline int materialize_blocked_ell_cspack_impl(shard_storage *s, dataset_h5_stat
     } else {
         if (!load_blocked_ell_shard_payload(state, shard_id)) goto done;
         if (partition_count != 0u) {
-            parts = (sparse::blocked_ell **) std::calloc((std::size_t) partition_count, sizeof(sparse::blocked_ell *));
+            parts = (::cellerator::tensor::base::blocked_ell **) std::calloc((std::size_t) partition_count, sizeof(::cellerator::tensor::base::blocked_ell *));
             exec_parts = (bucketed_blocked_ell_partition *) std::calloc((std::size_t) partition_count, sizeof(bucketed_blocked_ell_partition));
             if (parts == 0 || exec_parts == 0) goto done;
             for (local = 0u; local < partition_count; ++local) init(exec_parts + local);
@@ -877,14 +877,14 @@ inline int materialize_quantized_blocked_ell_cspack_impl(shard_storage *s, datas
     }
     for (local = 0u; local < partition_count; ++local) {
         sparse::quantized_blocked_ell part;
-        sparse::init(&part);
+        init(&part);
         partition_offsets[local] = (std::uint64_t) ftello(fp);
         if (!load_quantized_blocked_ell_partition_payload(state, (unsigned long) (begin + local), &part)
             || !::cellshard::store(fp, &part)) {
-            sparse::clear(&part);
+            clear(&part);
             goto done;
         }
-        sparse::clear(&part);
+        clear(&part);
     }
     if (fseeko(fp, (off_t) (sizeof(cspack_magic) + sizeof(std::uint64_t) * 2u), SEEK_SET) != 0) goto done;
     if (!write_sharded_block(fp, partition_offsets, sizeof(std::uint64_t), (std::size_t) partition_count)) goto done;
@@ -935,7 +935,7 @@ inline int materialize_dense_cspack_impl(shard_storage *s, dataset_h5_state *sta
         if (!write_sharded_block(fp, &zero, sizeof(zero), 1u)) goto done;
     }
     for (local = 0u; local < partition_count; ++local) {
-        dense part;
+        ::cellshard::dense part;
         init(&part);
         partition_offsets[local] = (std::uint64_t) ftello(fp);
         if (!load_dense_partition_payload(state, (unsigned long) (begin + local), &part)

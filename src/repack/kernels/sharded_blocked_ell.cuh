@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../extreme_ptx_primitives.cuh"
-#include "../../formats/blocked_ell.cuh"
+#include "../../cuda_index.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
 #include "../../sharded/sharded_device.cuh"
 
 #include <cuda_runtime.h>
@@ -21,7 +21,7 @@ __device__ __forceinline__ types::idx_t shard_part_for_row(
 }
 
 __global__ static void count_filtered_shard_blocked_ell_row_nnz(
-    const device::blocked_ell_view * const * __restrict__ part_views,
+    const ::cellerator::tensor::base::device::BlockedEllView * const * __restrict__ part_views,
     const types::idx_t * __restrict__ part_row_offsets,
     types::idx_t part_count,
     types::dim_t shard_rows,
@@ -35,15 +35,15 @@ __global__ static void count_filtered_shard_blocked_ell_row_nnz(
     unsigned long long * __restrict__ kept_rows_out,
     unsigned long long * __restrict__ kept_slots_out
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t shard_row = tid;
 
     while (shard_row < shard_rows) {
         const int row_kept = keep_rows == 0 || keep_rows[shard_row] != 0u;
         if (row_kept) {
             const types::idx_t part = shard_part_for_row(part_row_offsets, part_count, shard_row);
-            const device::blocked_ell_view src = *part_views[part];
+            const ::cellerator::tensor::base::device::BlockedEllView src = *part_views[part];
             const types::idx_t local_row = shard_row - part_row_offsets[part];
             const types::idx_t out_row = row_remap != 0 ? row_remap[shard_row] : shard_row;
             unsigned int count = 0u;
@@ -60,8 +60,8 @@ __global__ static void count_filtered_shard_blocked_ell_row_nnz(
                     const unsigned int lane = block_size != 0u ? ell_col % block_size : 0u;
                     const unsigned int block_col = ell_width_blocks != 0u
                         ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                        : sparse::blocked_ell_invalid_col;
-                    const unsigned int col = block_col != sparse::blocked_ell_invalid_col
+                        : ::cellerator::tensor::base::blocked_ell_invalid_col;
+                    const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
                         ? block_col * block_size + lane
                         : src.cols;
                     const __half value = src.val[(unsigned long) local_row * src.ell_cols + ell_col];
@@ -80,7 +80,7 @@ __global__ static void count_filtered_shard_blocked_ell_row_nnz(
 }
 
 __global__ static void emit_filtered_shard_blocked_ell_compressed(
-    const device::blocked_ell_view * const * __restrict__ part_views,
+    const ::cellerator::tensor::base::device::BlockedEllView * const * __restrict__ part_views,
     const types::idx_t * __restrict__ part_row_offsets,
     types::idx_t part_count,
     types::dim_t shard_rows,
@@ -94,15 +94,15 @@ __global__ static void emit_filtered_shard_blocked_ell_compressed(
     types::idx_t * __restrict__ dst_minor_idx,
     real::storage_t * __restrict__ dst_val
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t shard_row = tid;
 
     while (shard_row < shard_rows) {
         const int row_kept = keep_rows == 0 || keep_rows[shard_row] != 0u;
         if (row_kept) {
             const types::idx_t part = shard_part_for_row(part_row_offsets, part_count, shard_row);
-            const device::blocked_ell_view src = *part_views[part];
+            const ::cellerator::tensor::base::device::BlockedEllView src = *part_views[part];
             const types::idx_t local_row = shard_row - part_row_offsets[part];
             const types::idx_t out_row = row_remap != 0 ? row_remap[shard_row] : shard_row;
 
@@ -116,8 +116,8 @@ __global__ static void emit_filtered_shard_blocked_ell_compressed(
                     const unsigned int lane = block_size != 0u ? ell_col % block_size : 0u;
                     const unsigned int block_col = ell_width_blocks != 0u
                         ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                        : sparse::blocked_ell_invalid_col;
-                    const unsigned int col = block_col != sparse::blocked_ell_invalid_col
+                        : ::cellerator::tensor::base::blocked_ell_invalid_col;
+                    const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
                         ? block_col * block_size + lane
                         : src.cols;
                     const __half value = src.val[(unsigned long) local_row * src.ell_cols + ell_col];
@@ -137,8 +137,8 @@ __global__ static void emit_filtered_shard_blocked_ell_compressed(
 }
 
 __global__ static void init_index_identity(types::nnz_t n, types::idx_t *out) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     while (i < n) {
         out[i] = i;
@@ -154,8 +154,8 @@ __global__ static void build_block_sort_keys(
     types::u64 * __restrict__ keys,
     types::idx_t * __restrict__ positions
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     while (i < nnz) {
         const types::u32 row_block = block_size != 0u ? row_idx[i] / block_size : 0u;
@@ -173,8 +173,8 @@ __global__ static void mark_block_group_heads_and_count(
     types::idx_t * __restrict__ head_flags,
     types::idx_t * __restrict__ row_block_counts
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     (void) row_blocks;
     while (i < nnz) {
@@ -193,11 +193,11 @@ __global__ static void fill_blocked_ell_invalid_cols(
     types::idx_t count,
     types::idx_t * __restrict__ block_col_idx
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     while (i < count) {
-        block_col_idx[i] = sparse::blocked_ell_invalid_col;
+        block_col_idx[i] = ::cellerator::tensor::base::blocked_ell_invalid_col;
         i += stride;
     }
 }
@@ -211,8 +211,8 @@ __global__ static void scatter_blocked_ell_block_cols(
     types::u32 ell_width,
     types::idx_t * __restrict__ block_col_idx
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     while (i < nnz) {
         if (head_flags[i] != 0u) {
@@ -240,8 +240,8 @@ __global__ static void scatter_blocked_ell_values(
     types::u32 ell_cols,
     real::storage_t * __restrict__ out_val
 ) {
-    const types::idx_t tid = (types::idx_t) ::cellshard::ptx::global_tid_1d();
-    const types::idx_t stride = (types::idx_t) ::cellshard::ptx::global_stride_1d();
+    const types::idx_t tid = (types::idx_t) ::cellshard::cuda_index::global_tid_1d();
+    const types::idx_t stride = (types::idx_t) ::cellshard::cuda_index::global_stride_1d();
     types::idx_t i = tid;
     while (i < nnz) {
         const types::u64 key = sorted_keys[i];

@@ -2,7 +2,7 @@
 
 int append_dense_partition_h5(const char *filename,
                               unsigned long partition_id,
-                              const dense *part) {
+                              const ::cellshard::dense *part) {
     hid_t file = (hid_t) -1;
     hid_t payload = (hid_t) -1;
     char dataset_name[64];
@@ -11,7 +11,7 @@ int append_dense_partition_h5(const char *filename,
     std::FILE *fp = 0;
     int ok = 0;
 
-    if (filename == 0 || part == 0 || !dense_is_packed_row_major(part)) return 0;
+    if (filename == 0 || part == 0 || !::cellshard::dense_is_packed_row_major(part)) return 0;
     fp = open_memstream(&buffer, &bytes);
     if (fp == 0) return 0;
     if (!::cellshard::store(fp, part) || std::fclose(fp) != 0) {
@@ -37,7 +37,7 @@ done:
 
 int append_blocked_ell_partition_h5(const char *filename,
                                     unsigned long partition_id,
-                                    const sparse::blocked_ell *part) {
+                                    const ::cellerator::tensor::base::blocked_ell *part) {
     hid_t file = (hid_t) -1;
     hid_t payload = (hid_t) -1;
     hid_t d_block_idx = (hid_t) -1;
@@ -46,8 +46,8 @@ int append_blocked_ell_partition_h5(const char *filename,
     std::uint64_t *partition_value_offsets = 0;
     std::uint64_t num_partitions = 0;
     char payload_layout[64];
-    const std::size_t row_blocks = sparse::row_block_count(part);
-    const std::size_t ell_width = sparse::ell_width_blocks(part);
+    const std::size_t row_blocks = row_block_count(part);
+    const std::size_t ell_width = ell_width_blocks(part);
     int ok = 0;
 
     if (filename == 0 || part == 0) return 0;
@@ -243,10 +243,10 @@ int append_bucketed_blocked_ell_shard_h5(const char *filename,
     payload_root = H5Gopen2(file, payload_group, H5P_DEFAULT);
     if (payload_root < 0) payload_root = create_group(file, payload_group);
     if (payload_root < 0) goto done;
-    if (H5Lexists(payload_root, matrix_traits<sparse::blocked_ell>::matrix_format_name(), H5P_DEFAULT) > 0) {
-        payload = H5Gopen2(payload_root, matrix_traits<sparse::blocked_ell>::matrix_format_name(), H5P_DEFAULT);
+    if (H5Lexists(payload_root, matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name(), H5P_DEFAULT) > 0) {
+        payload = H5Gopen2(payload_root, matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name(), H5P_DEFAULT);
     } else {
-        payload = create_group(payload_root, matrix_traits<sparse::blocked_ell>::matrix_format_name());
+        payload = create_group(payload_root, matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name());
     }
     if (payload < 0) goto done;
     if (!build_optimized_shard_dataset_name(shard_id, dataset_name, sizeof(dataset_name))) goto done;

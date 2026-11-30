@@ -169,13 +169,13 @@ struct dataset_h5_cache_runtime {
 };
 
 inline int build_bucketed_execution_partition(bucketed_blocked_ell_partition *out,
-                                              const sparse::blocked_ell *part,
+                                              const ::cellerator::tensor::base::blocked_ell *part,
                                               std::uint32_t requested_bucket_count,
                                               std::uint64_t *bucketed_bytes_out);
-inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
-                                        sparse::coo *out);
+inline int blocked_ell_to_canonical_coo(const ::cellerator::tensor::base::blocked_ell *part,
+                                        ::cellshard::triplet *out);
 
-inline float blocked_ell_value_fill_ratio(const sparse::blocked_ell *part) {
+inline float blocked_ell_value_fill_ratio(const ::cellerator::tensor::base::blocked_ell *part) {
     const std::uint64_t total_slots = part != nullptr ? (std::uint64_t) part->rows * (std::uint64_t) part->ell_cols : 0u;
     return total_slots != 0u ? (float) ((double) part->nnz / (double) total_slots) : 0.0f;
 }

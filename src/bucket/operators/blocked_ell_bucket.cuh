@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../formats/blocked_ell.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
 
 #include <cub/cub.cuh>
 
@@ -86,7 +86,7 @@ __global__ static void blocked_ell_bucket_build_keys(std::uint32_t row_block_cou
         std::uint32_t hash = 2166136261u;
         for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
             const types::idx_t col = block_col_idx[base + slot];
-            if (col == sparse::blocked_ell_invalid_col) continue;
+            if (col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             ++width;
             hash ^= (std::uint32_t) col + 0x9e3779b9u + (hash << 6) + (hash >> 2);
             hash *= 16777619u;
@@ -146,11 +146,11 @@ __host__ __forceinline__ int reserve(blocked_ell_bucket_workspace *ws,
     return 1;
 }
 
-__host__ __forceinline__ int build_plan(const sparse::blocked_ell *src,
+__host__ __forceinline__ int build_plan(const ::cellerator::tensor::base::blocked_ell *src,
                                         blocked_ell_bucket_workspace *ws,
                                         blocked_ell_bucket_plan *out) {
-    const std::uint32_t row_block_count = src != nullptr ? sparse::row_block_count(src) : 0u;
-    const std::uint32_t width_blocks = src != nullptr ? sparse::ell_width_blocks(src) : 0u;
+    const std::uint32_t row_block_count = src != nullptr ? ::cellerator::tensor::base::row_block_count(src) : 0u;
+    const std::uint32_t width_blocks = src != nullptr ? ell_width_blocks(src) : 0u;
     const std::size_t slot_count = (std::size_t) row_block_count * width_blocks;
     dim3 block(256u, 1u, 1u);
     dim3 grid(row_block_count == 0u ? 1u : (std::min<std::uint32_t>)(4096u, (row_block_count + 255u) / 256u), 1u, 1u);

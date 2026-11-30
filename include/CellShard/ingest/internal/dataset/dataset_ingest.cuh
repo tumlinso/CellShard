@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <Cellerator/common/real/fp16.cuh>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
@@ -17,7 +18,8 @@
 #include "../common/barcode_table.cuh"
 #include "../common/feature_table.cuh"
 #include "../common/metadata_table.cuh"
-#include "../h5ad/h5ad_reader.cuh"
+#include <CellShard/ingest/anndata.hh>
+#include <stdexcept>
 #include "../loom/loom_reader.cuh"
 #include "../mtx/mtx_reader.cuh"
 #include "../tenx_h5/tenx_h5_reader.cuh"
@@ -36,7 +38,6 @@ using ::cellshard::clear;
 using ::cellshard::find_offset_span;
 using ::cellshard::init;
 using ::cellshard::sharded;
-namespace sparse = ::cellshard::sparse;
 
 // Conversion knobs for MTX-dataset ingest.
 struct mtx_convert_options {
@@ -275,17 +276,17 @@ static inline std::size_t standard_csr_bytes(unsigned long rows, unsigned long n
         + (std::size_t) nnz * sizeof(::real::storage_t);
 }
 
-static inline int convert_coo_part_to_blocked_ell_auto(const sparse::coo *src,
+static inline int convert_coo_part_to_blocked_ell_auto(const ::cellshard::triplet *src,
                                                        std::uint32_t global_cols,
                                                        const std::uint32_t *feature_to_global,
                                                        int device,
-                                                       sparse::blocked_ell *dst,
+                                                       ::cellerator::tensor::base::blocked_ell *dst,
                                                        cellshard::convert::blocked_ell_tune_result *tune) {
     static constexpr unsigned int candidates[] = { 4u, 8u, 16u, 32u };
     static thread_local cellshard::convert::blocked_ell_from_coo_cuda_workspace cuda_ws;
     static thread_local int cuda_ws_ready = 0;
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(dst);
+    init(dst);
     if (!cuda_ws_ready) {
         cellshard::convert::init(&cuda_ws);
         cuda_ws_ready = 1;
@@ -306,8 +307,8 @@ static inline int convert_coo_part_to_blocked_ell_auto(const sparse::coo *src,
                                                               cuda_ws.stream)) {
         return 1;
     }
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(dst);
+    init(dst);
     return cellshard::convert::blocked_ell_from_coo_auto(src,
                                                          global_cols,
                                                          feature_to_global,
@@ -328,15 +329,15 @@ static inline cellshard::dataset_text_column_view as_text_view(const common::tex
 
 #include "internal/source_load_part.hh"
 
-static inline int convert_compressed_part_to_sliced_ell_auto(const sparse::compressed *src,
+static inline int convert_compressed_part_to_sliced_ell_auto(const ::cellshard::compressed *src,
                                                              int device,
-                                                             sparse::sliced_ell *dst,
+                                                             ::cellerator::tensor::base::sliced_ell *dst,
                                                              cellshard::convert::sliced_ell_tune_result *tune) {
     static constexpr unsigned int candidates[] = { 8u, 16u, 32u, 64u };
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(dst);
+    init(dst);
     if (src == nullptr) return 0;
-    if (src->axis == sparse::compressed_by_row
+    if (src->axis == ::cellshard::compressed_by_row
         && cellshard::convert::sliced_ell_from_compressed_cuda_auto(src,
                                                                     candidates,
                                                                     sizeof(candidates) / sizeof(candidates[0]),
@@ -353,8 +354,8 @@ static inline int convert_compressed_part_to_sliced_ell_auto(const sparse::compr
                                                                tune);
 }
 
-static inline int convert_coo_part_to_sliced_ell_auto(const sparse::coo *src,
-                                                      sparse::sliced_ell *dst,
+static inline int convert_coo_part_to_sliced_ell_auto(const ::cellshard::triplet *src,
+                                                      ::cellerator::tensor::base::sliced_ell *dst,
                                                       cellshard::convert::sliced_ell_tune_result *tune) {
     static constexpr unsigned int candidates[] = { 8u, 16u, 32u, 64u };
     std::unique_ptr<cellshard::types::u32[]> row_nnz;
@@ -384,18 +385,18 @@ static inline int convert_coo_part_to_sliced_ell_auto(const sparse::coo *src,
                                                                   &slice_row_offsets,
                                                                   &slice_widths,
                                                                   &slice_count)) return 0;
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
+    clear(dst);
+    init(dst, src->rows, src->cols, src->nnz);
+    if (!allocate(dst, slice_count, slice_row_offsets.get(), slice_widths.get())) return 0;
     row_write_cursor.reset(dst->rows != 0u ? new cellshard::types::u32[dst->rows]() : nullptr);
     if (dst->rows != 0u && !row_write_cursor) {
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     for (cellshard::types::u32 row = 0u; row < dst->rows; ++row) {
-        const cellshard::types::u32 slice = sparse::find_slice(dst, row);
+        const cellshard::types::u32 slice = find_slice(dst, row);
         const cellshard::types::u32 row_begin = slice < dst->slice_count ? dst->slice_row_offsets[slice] : 0u;
-        row_write_cursor[row] = (cellshard::types::u32) (sparse::slice_slot_base(dst, slice)
+        row_write_cursor[row] = (cellshard::types::u32) (slice_slot_base(dst, slice)
             + (std::size_t) (row - row_begin) * (std::size_t) dst->slice_widths[slice]);
     }
     for (cellshard::types::nnz_t i = 0u; i < src->nnz; ++i) {
@@ -408,40 +409,40 @@ static inline int convert_coo_part_to_sliced_ell_auto(const sparse::coo *src,
     return 1;
 }
 
-static inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
-                                               sparse::coo *out) {
+static inline int blocked_ell_to_canonical_coo(const ::cellerator::tensor::base::blocked_ell *part,
+                                               ::cellshard::triplet *out) {
     const std::uint32_t block_size = part != nullptr ? part->block_size : 0u;
-    const std::uint32_t width_blocks = part != nullptr ? cellshard::sparse::ell_width_blocks(part) : 0u;
+    const std::uint32_t width_blocks = part != nullptr ? ell_width_blocks(part) : 0u;
     std::size_t actual_nnz = 0u;
     std::size_t emitted = 0u;
     if (part == nullptr || out == nullptr) return 0;
-    sparse::clear(out);
+    clear(out);
     for (std::uint32_t row = 0u; row < part->rows; ++row) {
         const std::uint32_t row_block = row / block_size;
         for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
             const cellshard::types::idx_t block_col = part->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-            if (block_col == cellshard::sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const ::real::storage_t value =
                     part->val[(std::size_t) row * part->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                if (__half2float(value) == 0.0f || col >= part->cols) continue;
+                if (::cellerator::real::load_f16_storage(value) == 0.0f || col >= part->cols) continue;
                 ++actual_nnz;
             }
         }
     }
-    sparse::init(out, part->rows, part->cols, (cellshard::types::nnz_t) actual_nnz);
-    if (!sparse::allocate(out)) return 0;
+    init(out, part->rows, part->cols, (cellshard::types::nnz_t) actual_nnz);
+    if (!allocate(out)) return 0;
     for (std::uint32_t row = 0u; row < part->rows; ++row) {
         const std::uint32_t row_block = row / block_size;
         for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
             const cellshard::types::idx_t block_col = part->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-            if (block_col == cellshard::sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const ::real::storage_t value =
                     part->val[(std::size_t) row * part->ell_cols + (std::size_t) slot * block_size + col_in_block];
-                if (__half2float(value) == 0.0f || col >= part->cols) continue;
+                if (::cellerator::real::load_f16_storage(value) == 0.0f || col >= part->cols) continue;
                 out->rowIdx[emitted] = row;
                 out->colIdx[emitted] = col;
                 out->val[emitted] = value;
@@ -450,7 +451,7 @@ static inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
         }
     }
     if (emitted != out->nnz) {
-        sparse::clear(out);
+        clear(out);
         return 0;
     }
     return 1;

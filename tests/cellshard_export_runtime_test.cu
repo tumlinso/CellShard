@@ -61,9 +61,9 @@ owned_text_column make_text_column(const std::vector<const char *> &values) {
     return out;
 }
 
-void fill_blocked_ell_part(cs::sparse::blocked_ell *part) {
-    cs::sparse::init(part, 2u, 4u, 4u, 2u, 4u);
-    require(cs::sparse::allocate(part) != 0, "blocked-ELL allocate failed");
+void fill_blocked_ell_part(::cellerator::tensor::base::blocked_ell *part) {
+    init(part, 2u, 4u, 4u, 2u, 4u);
+    require(allocate(part) != 0, "blocked-ELL allocate failed");
     part->blockColIdx[0] = 0u;
     part->blockColIdx[1] = 1u;
     part->val[0] = __float2half(1.0f);
@@ -159,16 +159,16 @@ csc::csr_assay_input make_assay(const std::string &id,
     return assay;
 }
 
-void fill_blocked_from_csr(cs::sparse::blocked_ell *part, const cse::csr_matrix_export &csr) {
+void fill_blocked_from_csr(::cellerator::tensor::base::blocked_ell *part, const cse::csr_matrix_export &csr) {
     std::uint32_t width = 1u;
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
         const std::uint32_t row_width = (std::uint32_t) (csr.indptr[(std::size_t) row + 1u] - csr.indptr[(std::size_t) row]);
         if (row_width > width) width = row_width;
     }
-    cs::sparse::init(part, (cs::types::dim_t) csr.rows, (cs::types::dim_t) csr.cols, (cs::types::nnz_t) csr.data.size(), 1u, width);
-    require(cs::sparse::allocate(part) != 0, "test blocked-ELL allocate failed");
+    init(part, (cs::types::dim_t) csr.rows, (cs::types::dim_t) csr.cols, (cs::types::nnz_t) csr.data.size(), 1u, width);
+    require(allocate(part) != 0, "test blocked-ELL allocate failed");
     for (std::uint64_t i = 0u; i < csr.rows * width; ++i) {
-        part->blockColIdx[(std::size_t) i] = cs::sparse::blocked_ell_invalid_col;
+        part->blockColIdx[(std::size_t) i] = ::cellerator::tensor::base::blocked_ell_invalid_col;
         part->val[(std::size_t) i] = __float2half(0.0f);
     }
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
@@ -182,7 +182,7 @@ void fill_blocked_from_csr(cs::sparse::blocked_ell *part, const cse::csr_matrix_
     }
 }
 
-void fill_sliced_from_csr(cs::sparse::sliced_ell *part, const cse::csr_matrix_export &csr) {
+void fill_sliced_from_csr(::cellerator::tensor::base::sliced_ell *part, const cse::csr_matrix_export &csr) {
     std::uint32_t width = 1u;
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
         const std::uint32_t row_width = (std::uint32_t) (csr.indptr[(std::size_t) row + 1u] - csr.indptr[(std::size_t) row]);
@@ -190,10 +190,10 @@ void fill_sliced_from_csr(cs::sparse::sliced_ell *part, const cse::csr_matrix_ex
     }
     const std::uint32_t offsets[] = {0u, (std::uint32_t) csr.rows};
     const std::uint32_t widths[] = {width};
-    cs::sparse::init(part, (cs::types::dim_t) csr.rows, (cs::types::dim_t) csr.cols, (cs::types::nnz_t) csr.data.size());
-    require(cs::sparse::allocate(part, 1u, offsets, widths) != 0, "test sliced-ELL allocate failed");
+    init(part, (cs::types::dim_t) csr.rows, (cs::types::dim_t) csr.cols, (cs::types::nnz_t) csr.data.size());
+    require(allocate(part, 1u, offsets, widths) != 0, "test sliced-ELL allocate failed");
     for (std::uint64_t i = 0u; i < csr.rows * width; ++i) {
-        part->col_idx[(std::size_t) i] = cs::sparse::sliced_ell_invalid_col;
+        part->col_idx[(std::size_t) i] = ::cellerator::tensor::base::sliced_ell_invalid_col;
         part->val[(std::size_t) i] = __float2half(0.0f);
     }
     for (std::uint64_t row = 0u; row < csr.rows; ++row) {
@@ -208,11 +208,11 @@ void fill_sliced_from_csr(cs::sparse::sliced_ell *part, const cse::csr_matrix_ex
 }
 
 void make_blocked_shard_from_csr(const cse::csr_matrix_export &csr, cs::bucketed_blocked_ell_shard *out) {
-    cs::sparse::blocked_ell part;
+    ::cellerator::tensor::base::blocked_ell part;
     cs::bucketed_blocked_ell_partition bucket;
-    cs::sparse::init(&part);
-    cs::init(&bucket);
-    cs::init(out);
+    init(&part);
+    init(&bucket);
+    init(out);
     fill_blocked_from_csr(&part, csr);
     require(cs::build_bucketed_blocked_ell_partition(&bucket, &part, 1u, nullptr) != 0,
             "build test bucketed Blocked-ELL partition failed");
@@ -235,15 +235,15 @@ void make_blocked_shard_from_csr(const cse::csr_matrix_export &csr, cs::bucketed
         out->exec_to_canonical_cols[col] = col;
         out->canonical_to_exec_cols[col] = col;
     }
-    cs::sparse::clear(&part);
+    clear(&part);
 }
 
 void make_sliced_shard_from_csr(const cse::csr_matrix_export &csr, cs::bucketed_sliced_ell_shard *out) {
-    cs::sparse::sliced_ell part;
+    ::cellerator::tensor::base::sliced_ell part;
     cs::bucketed_sliced_ell_partition bucket;
-    cs::sparse::init(&part);
-    cs::init(&bucket);
-    cs::init(out);
+    init(&part);
+    init(&bucket);
+    init(out);
     fill_sliced_from_csr(&part, csr);
     require(cs::build_bucketed_sliced_ell_partition(&bucket, &part, 1u, nullptr) != 0,
             "build test bucketed Sliced-ELL partition failed");
@@ -259,7 +259,7 @@ void make_sliced_shard_from_csr(const cse::csr_matrix_export &csr, cs::bucketed_
     std::memset(&bucket, 0, sizeof(bucket));
     out->partition_row_offsets[0] = 0u;
     out->partition_row_offsets[1] = out->rows;
-    cs::sparse::clear(&part);
+    clear(&part);
 }
 
 csc::optimized_blocked_ell_shard_input make_blocked_shard_input(const std::string &assay_id,
@@ -396,8 +396,8 @@ void test_exact_optimized_blocked_multi_assay_cshard() {
     const cse::csr_matrix_export atac = file.read_assay_rows("atac", 0u, 2u);
     require(atac.indptr == std::vector<std::int64_t>({0, 1, 3}), "optimized blocked ATAC indptr mismatch");
     require(atac.indices == std::vector<std::int64_t>({1, 0, 4}), "optimized blocked ATAC indices mismatch");
-    cs::clear(&rna_shard);
-    cs::clear(&atac_shard);
+    clear(&rna_shard);
+    clear(&atac_shard);
     std::remove(path.c_str());
 }
 
@@ -434,8 +434,8 @@ void test_partial_optimized_blocked_multi_assay_cshard() {
     const cse::csr_matrix_export atac = file.read_assay_rows("atac", 1u, 1u);
     require(atac.indptr == std::vector<std::int64_t>({0, 1}), "partial optimized blocked ATAC indptr mismatch");
     require(atac.indices == std::vector<std::int64_t>({3}), "partial optimized blocked ATAC indices mismatch");
-    cs::clear(&rna_shard);
-    cs::clear(&atac_shard);
+    clear(&rna_shard);
+    clear(&atac_shard);
     std::remove(path.c_str());
 }
 
@@ -469,8 +469,8 @@ void test_exact_optimized_sliced_multi_assay_cshard() {
     const cse::csr_matrix_export rna = file.read_assay_rows("rna", 1u, 2u);
     require(rna.indptr == std::vector<std::int64_t>({0, 1, 3}), "optimized sliced RNA indptr mismatch");
     require(rna.indices == std::vector<std::int64_t>({1, 0, 3}), "optimized sliced RNA indices mismatch");
-    cs::clear(&rna_shard);
-    cs::clear(&atac_shard);
+    clear(&rna_shard);
+    clear(&atac_shard);
     std::remove(path.c_str());
 }
 
@@ -507,8 +507,8 @@ void test_partial_optimized_sliced_multi_assay_cshard() {
     const cse::csr_matrix_export atac = file.read_assay_rows("atac", 1u, 1u);
     require(atac.indptr == std::vector<std::int64_t>({0, 1}), "partial optimized sliced ATAC indptr mismatch");
     require(atac.indices == std::vector<std::int64_t>({3}), "partial optimized sliced ATAC indices mismatch");
-    cs::clear(&rna_shard);
-    cs::clear(&atac_shard);
+    clear(&rna_shard);
+    clear(&atac_shard);
     std::remove(path.c_str());
 }
 
@@ -660,8 +660,8 @@ void test_optimized_multi_assay_rejections() {
     require(!csc::cshard_file::validate(missing_blob_path, &error), "missing optimized blob section should be rejected");
     std::remove(missing_blob_path.c_str());
 
-    cs::clear(&rna_shard);
-    cs::clear(&atac_shard);
+    clear(&rna_shard);
+    clear(&atac_shard);
 }
 
 void test_multi_assay_cshard_runtime() {
@@ -699,8 +699,8 @@ int main() {
     const std::string derived_path = path_storage + ".derived.csh5";
     const std::string derived_cache_root = path_storage + ".derived.cache";
 
-    cs::sparse::blocked_ell part;
-    cs::sparse::init(&part);
+    ::cellerator::tensor::base::blocked_ell part;
+    init(&part);
 
     const owned_text_column dataset_ids = make_text_column({"dataset0"});
     const owned_text_column matrix_paths = make_text_column({"matrix.mtx"});
@@ -754,7 +754,7 @@ int main() {
     const std::uint64_t partition_rows[] = { 2u };
     const std::uint64_t partition_nnz[] = { 4u };
     const std::uint64_t partition_aux[] = {
-        (std::uint64_t) cs::sparse::pack_blocked_ell_aux(2u, 2ul)
+        (std::uint64_t) ::cellerator::tensor::base::pack_blocked_ell_aux(2u, 2ul)
     };
     const std::uint32_t partition_axes[] = { 0u };
     const std::uint64_t partition_row_offsets[] = { 0u, 2u };
@@ -764,7 +764,7 @@ int main() {
     cs::dataset_codec_descriptor codec{};
     codec.codec_id = 0u;
     codec.family = cs::dataset_codec_family_blocked_ell;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.scale_value_code = 0u;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     codec.flags = 0u;
@@ -879,9 +879,9 @@ int main() {
     cs::bucketed_blocked_ell_partition bucketed_part{};
 
     fill_blocked_ell_part(&part);
-    cs::init(&runtime_service);
-    cs::init(&optimized_shard);
-    cs::init(&bucketed_part);
+    init(&runtime_service);
+    init(&optimized_shard);
+    init(&bucketed_part);
     runtime_service.service_mode = cs::dataset_runtime_service_mode_owner_hosted;
     runtime_service.live_write_mode = cs::dataset_live_write_mode_append_only;
     runtime_service.prefer_pack_delivery = 1u;
@@ -981,7 +981,7 @@ int main() {
     require(close_float(row_subset.data[5], 4.0f), "row subset data[5] mismatch");
 
 #if defined(CELLSHARD_TEST_CELLERATOR_ADAPTER)
-    namespace sampling = ::cellerator::compute::sampling;
+    namespace sampling = ::cellerator::geometry::discovery::sampling;
     sampling::sample_spec sample_spec;
     sampling::sample_plan sample_plan;
     sampling::owned_sampled_csr_structure sampled_structure;
@@ -1111,13 +1111,13 @@ int main() {
     require(found_pack_name, "derived pack-name attribute missing");
 
     {
-        cs::sharded<cs::sparse::blocked_ell> derived_matrix;
+        cs::sharded<::cellerator::tensor::base::blocked_ell> derived_matrix;
         cs::shard_storage derived_storage;
         cs::bucketed_blocked_ell_partition derived_exec_part;
         cs::dataset_execution_view derived_execution{};
-        cs::init(&derived_matrix);
-        cs::init(&derived_storage);
-        cs::init(&derived_exec_part);
+        init(&derived_matrix);
+        init(&derived_storage);
+        init(&derived_exec_part);
         require(cs::load_dataset_blocked_ell_h5_header(derived_path.c_str(), &derived_matrix, &derived_storage) != 0,
                 "load derived blocked header failed");
         require(cs::bind_dataset_h5_cache(&derived_storage, derived_cache_root.c_str()) != 0,
@@ -1130,9 +1130,9 @@ int main() {
                 "derived execution metadata counts mismatch");
         require(derived_exec_part.rows == 2u && derived_exec_part.cols == 3u,
                 "derived pack partition shape mismatch");
-        cs::clear(&derived_exec_part);
-        cs::clear(&derived_storage);
-        cs::clear(&derived_matrix);
+        clear(&derived_exec_part);
+        clear(&derived_storage);
+        clear(&derived_matrix);
     }
 
     cse::global_metadata_snapshot owner_snapshot;
@@ -1213,9 +1213,9 @@ int main() {
     require(decoded_snapshot.summary.dataset_attributes.keys == owner_snapshot.summary.dataset_attributes.keys,
             "decoded snapshot dataset attribute summary mismatch");
 
-    cs::clear(&bucketed_part);
-    cs::clear(&optimized_shard);
-    cs::sparse::clear(&part);
+    clear(&bucketed_part);
+    clear(&optimized_shard);
+    clear(&part);
     std::remove(derived_path.c_str());
     std::remove((derived_path + ".cache").c_str());
     std::error_code derived_ec;

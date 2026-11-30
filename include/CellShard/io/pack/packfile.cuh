@@ -10,15 +10,15 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "../../formats/compressed.cuh"
-#include "../../formats/blocked_ell.cuh"
+#include <CellShard/formats/compressed.cuh>
+#include <Cellerator/tensor/base/blocked_ell.cuh>
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
 #include "../../formats/quantized_blocked_ell.cuh"
 #endif
-#include "../../formats/sliced_ell.cuh"
-#include "../../formats/dense.cuh"
-#include "../../formats/diagonal.cuh"
-#include "../../formats/triplet.cuh"
+#include <Cellerator/tensor/base/sliced_ell.cuh>
+#include <CellShard/formats/dense.cuh>
+#include <Cellerator/tensor/base/diagonal.cuh>
+#include <CellShard/formats/triplet.cuh>
 
 #include "packfile_header.cuh"
 #include "../common/matrix_traits.hh"
@@ -215,24 +215,24 @@ int load_dia_raw(const char *filename, std::size_t value_size, dia_load_result *
 int store_dia_raw(std::FILE *fp, types::dim_t rows, types::dim_t cols, types::nnz_t nnz, types::idx_t num_diagonals, const int *offsets, const void *val, std::size_t value_size);
 int load_dia_raw(std::FILE *fp, std::size_t value_size, dia_load_result *out);
 
-inline std::size_t packed_bytes(const dense *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long, std::size_t value_size) {
+inline std::size_t packed_bytes(const ::cellshard::dense *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long, std::size_t value_size) {
     return packed_dense_bytes(nnz, value_size);
 }
 
-inline std::size_t packed_bytes(const sparse::compressed *, types::dim_t rows, types::dim_t cols, types::nnz_t nnz, unsigned long axis, std::size_t value_size) {
+inline std::size_t packed_bytes(const ::cellshard::compressed *, types::dim_t rows, types::dim_t cols, types::nnz_t nnz, unsigned long axis, std::size_t value_size) {
     return packed_compressed_bytes(rows, cols, nnz, (types::u32) axis, value_size);
 }
 
-inline std::size_t packed_bytes(const sparse::coo *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long, std::size_t value_size) {
+inline std::size_t packed_bytes(const ::cellshard::triplet *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long, std::size_t value_size) {
     return packed_coo_bytes(nnz, value_size);
 }
 
-inline std::size_t packed_bytes(const sparse::dia *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long num_diagonals, std::size_t value_size) {
+inline std::size_t packed_bytes(const ::cellerator::tensor::base::dia *, types::dim_t, types::dim_t, types::nnz_t nnz, unsigned long num_diagonals, std::size_t value_size) {
     return packed_dia_bytes(nnz, (types::idx_t) num_diagonals, value_size);
 }
 
-inline std::size_t packed_bytes(const sparse::blocked_ell *, types::dim_t rows, types::dim_t, types::nnz_t, unsigned long aux, std::size_t value_size) {
-    return packed_blocked_ell_bytes(rows, sparse::unpack_blocked_ell_cols(aux), sparse::unpack_blocked_ell_block_size(aux), value_size);
+inline std::size_t packed_bytes(const ::cellerator::tensor::base::blocked_ell *, types::dim_t rows, types::dim_t, types::nnz_t, unsigned long aux, std::size_t value_size) {
+    return packed_blocked_ell_bytes(rows, ::cellerator::tensor::base::unpack_blocked_ell_cols(aux), ::cellerator::tensor::base::unpack_blocked_ell_block_size(aux), value_size);
 }
 
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
@@ -245,33 +245,33 @@ inline std::size_t packed_bytes(const sparse::quantized_blocked_ell *, types::di
 }
 #endif
 
-inline std::size_t packed_bytes(const sparse::sliced_ell *, types::dim_t, types::dim_t, types::nnz_t, unsigned long aux, std::size_t value_size) {
-    return packed_sliced_ell_bytes(sparse::unpack_sliced_ell_slice_count(aux), sparse::unpack_sliced_ell_total_slots(aux), value_size);
+inline std::size_t packed_bytes(const ::cellerator::tensor::base::sliced_ell *, types::dim_t, types::dim_t, types::nnz_t, unsigned long aux, std::size_t value_size) {
+    return packed_sliced_ell_bytes(::cellerator::tensor::base::unpack_sliced_ell_slice_count(aux), ::cellerator::tensor::base::unpack_sliced_ell_total_slots(aux), value_size);
 }
 
 // FILE* variants let shard-pack cache code write/read many parts through one open file
 // handle, which avoids reopen churn in sequential shard fetch/store loops.
-int store(std::FILE *fp, const dense *m);
-int load(std::FILE *fp, dense *m);
-int store(std::FILE *fp, const sparse::compressed *m);
-int load(std::FILE *fp, sparse::compressed *m);
-int store(std::FILE *fp, const sparse::blocked_ell *m);
-int load(std::FILE *fp, sparse::blocked_ell *m);
+int store(std::FILE *fp, const ::cellshard::dense *m);
+int load(std::FILE *fp, ::cellshard::dense *m);
+int store(std::FILE *fp, const ::cellshard::compressed *m);
+int load(std::FILE *fp, ::cellshard::compressed *m);
+int store(std::FILE *fp, const ::cellerator::tensor::base::blocked_ell *m);
+int load(std::FILE *fp, ::cellerator::tensor::base::blocked_ell *m);
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
 int store(std::FILE *fp, const sparse::quantized_blocked_ell *m);
 int load(std::FILE *fp, sparse::quantized_blocked_ell *m);
 #endif
-int store(std::FILE *fp, const sparse::sliced_ell *m);
-int load(std::FILE *fp, sparse::sliced_ell *m);
-int store(std::FILE *fp, const sparse::coo *m);
-int load(std::FILE *fp, sparse::coo *m);
-int store(std::FILE *fp, const sparse::dia *m);
-int load(std::FILE *fp, sparse::dia *m);
+int store(std::FILE *fp, const ::cellerator::tensor::base::sliced_ell *m);
+int load(std::FILE *fp, ::cellerator::tensor::base::sliced_ell *m);
+int store(std::FILE *fp, const ::cellshard::triplet *m);
+int load(std::FILE *fp, ::cellshard::triplet *m);
+int store(std::FILE *fp, const ::cellerator::tensor::base::dia *m);
+int load(std::FILE *fp, ::cellerator::tensor::base::dia *m);
 
 // Filename variants open a file and do a full synchronous host I/O operation.
 // Load paths allocate and take ownership of a fresh host payload every call.
-inline int store(const char *filename, const dense *m) {
-    if (!dense_is_packed_row_major(m)) return 0;
+inline int store(const char *filename, const ::cellshard::dense *m) {
+    if (!::cellshard::dense_is_packed_row_major(m)) return 0;
     return store_dense_raw(
         filename,
         m->rows,
@@ -282,27 +282,27 @@ inline int store(const char *filename, const dense *m) {
     );
 }
 
-inline int load(const char *filename, dense *m) {
+inline int load(const char *filename, ::cellshard::dense *m) {
     dense_load_result tmp;
 
     tmp.storage = 0;
     tmp.val = 0;
     if (!load_dense_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
     clear(m);
-    init(m, tmp.h.rows, tmp.h.cols, dense_row_major, tmp.h.cols);
+    init(m, tmp.h.rows, tmp.h.cols, ::cellshard::dense_row_major, tmp.h.cols);
     m->storage = tmp.storage;
     m->val = (real::storage_t *) tmp.val;
     return 1;
 }
 
-inline int store(const char *filename, const sparse::compressed *m) {
+inline int store(const char *filename, const ::cellshard::compressed *m) {
     return store_compressed_raw(
         filename,
         m->rows,
         m->cols,
         m->nnz,
         m->axis,
-        sparse::major_dim(m),
+        major_dim(m),
         m->majorPtr,
         m->minorIdx,
         m->val,
@@ -310,17 +310,17 @@ inline int store(const char *filename, const sparse::compressed *m) {
     );
 }
 
-inline int load(const char *filename, sparse::compressed *m) {
+inline int load(const char *filename, ::cellshard::compressed *m) {
     compressed_load_result tmp;
 
-    tmp.axis = sparse::compressed_by_row;
+    tmp.axis = ::cellshard::compressed_by_row;
     tmp.storage = 0;
     tmp.majorPtr = 0;
     tmp.minorIdx = 0;
     tmp.val = 0;
     if (!load_compressed_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz, tmp.axis);
+    clear(m);
+    init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz, tmp.axis);
     m->storage = tmp.storage;
     m->majorPtr = tmp.majorPtr;
     m->minorIdx = tmp.minorIdx;
@@ -328,7 +328,7 @@ inline int load(const char *filename, sparse::compressed *m) {
     return 1;
 }
 
-inline int store(const char *filename, const sparse::blocked_ell *m) {
+inline int store(const char *filename, const ::cellerator::tensor::base::blocked_ell *m) {
     return store_blocked_ell_raw(
         filename,
         m->rows,
@@ -342,7 +342,7 @@ inline int store(const char *filename, const sparse::blocked_ell *m) {
     );
 }
 
-inline int load(const char *filename, sparse::blocked_ell *m) {
+inline int load(const char *filename, ::cellerator::tensor::base::blocked_ell *m) {
     blocked_ell_load_result tmp;
 
     tmp.block_size = 0u;
@@ -351,8 +351,8 @@ inline int load(const char *filename, sparse::blocked_ell *m) {
     tmp.blockColIdx = 0;
     tmp.val = 0;
     if (!load_blocked_ell_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz, tmp.block_size, tmp.ell_cols);
+    clear(m);
+    init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz, tmp.block_size, tmp.ell_cols);
     m->storage = tmp.storage;
     m->blockColIdx = tmp.blockColIdx;
     m->val = (real::storage_t *) tmp.val;
@@ -387,8 +387,8 @@ inline int load(const char *filename, sparse::quantized_blocked_ell *m) {
     tmp.column_offsets = 0;
     tmp.row_offsets = 0;
     if (!load_quantized_blocked_ell_raw(filename, &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m,
+    clear(m);
+    init(m,
                  tmp.h.rows,
                  tmp.h.cols,
                  tmp.h.nnz,
@@ -407,7 +407,7 @@ inline int load(const char *filename, sparse::quantized_blocked_ell *m) {
 }
 #endif
 
-inline int store(const char *filename, const sparse::sliced_ell *m) {
+inline int store(const char *filename, const ::cellerator::tensor::base::sliced_ell *m) {
     return store_sliced_ell_raw(filename,
                                 m->rows,
                                 m->cols,
@@ -420,7 +420,7 @@ inline int store(const char *filename, const sparse::sliced_ell *m) {
                                 sizeof(real::storage_t));
 }
 
-inline int load(const char *filename, sparse::sliced_ell *m) {
+inline int load(const char *filename, ::cellerator::tensor::base::sliced_ell *m) {
     sliced_ell_load_result tmp;
 
     tmp.slice_count = 0u;
@@ -430,8 +430,8 @@ inline int load(const char *filename, sparse::sliced_ell *m) {
     tmp.col_idx = 0;
     tmp.val = 0;
     if (!load_sliced_ell_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
+    clear(m);
+    init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
     m->slice_count = tmp.slice_count;
     m->storage = tmp.storage;
     m->slice_row_offsets = tmp.slice_row_offsets;
@@ -441,11 +441,11 @@ inline int load(const char *filename, sparse::sliced_ell *m) {
     return 1;
 }
 
-inline int store(const char *filename, const sparse::coo *m) {
+inline int store(const char *filename, const ::cellshard::triplet *m) {
     return store_coo_raw(filename, m->rows, m->cols, m->nnz, m->rowIdx, m->colIdx, m->val, sizeof(real::storage_t));
 }
 
-inline int load(const char *filename, sparse::coo *m) {
+inline int load(const char *filename, ::cellshard::triplet *m) {
     coo_load_result tmp;
 
     tmp.storage = 0;
@@ -453,8 +453,8 @@ inline int load(const char *filename, sparse::coo *m) {
     tmp.colIdx = 0;
     tmp.val = 0;
     if (!load_coo_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
+    clear(m);
+    init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
     m->storage = tmp.storage;
     m->rowIdx = tmp.rowIdx;
     m->colIdx = tmp.colIdx;
@@ -462,11 +462,11 @@ inline int load(const char *filename, sparse::coo *m) {
     return 1;
 }
 
-inline int store(const char *filename, const sparse::dia *m) {
+inline int store(const char *filename, const ::cellerator::tensor::base::dia *m) {
     return store_dia_raw(filename, m->rows, m->cols, m->nnz, m->num_diagonals, m->offsets, m->val, sizeof(real::storage_t));
 }
 
-inline int load(const char *filename, sparse::dia *m) {
+inline int load(const char *filename, ::cellerator::tensor::base::dia *m) {
     dia_load_result tmp;
 
     tmp.num_diagonals = 0;
@@ -474,8 +474,8 @@ inline int load(const char *filename, sparse::dia *m) {
     tmp.offsets = 0;
     tmp.val = 0;
     if (!load_dia_raw(filename, sizeof(real::storage_t), &tmp)) return 0;
-    sparse::clear(m);
-    sparse::init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
+    clear(m);
+    init(m, tmp.h.rows, tmp.h.cols, tmp.h.nnz);
     m->num_diagonals = tmp.num_diagonals;
     m->storage = tmp.storage;
     m->offsets = tmp.offsets;

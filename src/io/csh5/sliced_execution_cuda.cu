@@ -24,7 +24,7 @@ __device__ __forceinline__ std::uint32_t find_segment(std::uint32_t exec_row,
     return lo;
 }
 
-__device__ __forceinline__ std::uint32_t find_source_slice(device::sliced_ell_view src,
+__device__ __forceinline__ std::uint32_t find_source_slice(::cellerator::tensor::base::device::SlicedEllView src,
                                                            std::uint32_t row) {
     if (src.slice_rows != 0u) {
         const std::uint32_t slice = row / src.slice_rows;
@@ -40,7 +40,7 @@ __device__ __forceinline__ std::uint32_t find_source_slice(device::sliced_ell_vi
 }
 
 __global__ void fill_bucketed_sliced_execution_kernel(
-    device::sliced_ell_view src,
+    ::cellerator::tensor::base::device::SlicedEllView src,
     std::uint32_t rows,
     const std::uint32_t * __restrict__ row_order,
     const std::uint32_t * __restrict__ segment_row_offsets,
@@ -70,7 +70,7 @@ __global__ void fill_bucketed_sliced_execution_kernel(
                 + (canonical_row - src_row_begin) * src_width;
             for (std::uint32_t src_slot = 0u; src_slot < src_width && dst_slot < dst_width; ++src_slot) {
                 const std::uint32_t col = src.col_idx[src_base + src_slot];
-                if (col == sparse::sliced_ell_invalid_col) continue;
+                if (col == ::cellerator::tensor::base::sliced_ell_invalid_col) continue;
                 dst_col_idx[dst_base + dst_slot] = col;
                 dst_val[dst_base + dst_slot] = src.val[src_base + src_slot];
                 ++dst_slot;
@@ -86,9 +86,9 @@ __global__ void fill_bucketed_sliced_execution_kernel(
 } // namespace
 
 int fill_bucketed_sliced_execution_partition_cuda(bucketed_sliced_ell_partition *out,
-                                                  const sparse::sliced_ell *part,
+                                                  const ::cellerator::tensor::base::sliced_ell *part,
                                                   const sliced_execution_cuda_layout *layout) {
-    device::partition_record<sparse::sliced_ell> src_record;
+    device::partition_record<::cellerator::tensor::base::sliced_ell> src_record;
     cudaStream_t stream = 0;
     std::uint32_t *d_row_order = 0, *d_segment_offsets = 0, *d_segment_widths = 0, *d_segment_slot_offsets = 0;
     std::uint32_t *d_dst_col_idx = 0, *d_exec_to_canonical = 0, *d_canonical_to_exec = 0;
@@ -170,12 +170,12 @@ int fill_bucketed_sliced_execution_partition_cuda(bucketed_sliced_ell_partition 
         unsigned int blocks = (out->rows + threads - 1u) / threads;
         if (blocks == 0u) blocks = 1u;
         if (blocks > 4096u) blocks = 4096u;
-        device::sliced_ell_view src_view{};
+        ::cellerator::tensor::base::device::SlicedEllView src_view{};
         src_view.rows = part->rows;
         src_view.cols = part->cols;
         src_view.nnz = part->nnz;
         src_view.slice_count = part->slice_count;
-        src_view.slice_rows = sparse::uniform_slice_rows(part);
+        src_view.slice_rows = uniform_slice_rows(part);
         src_view.slice_row_offsets = reinterpret_cast<std::uint32_t *>(src_record.a0);
         src_view.slice_widths = reinterpret_cast<std::uint32_t *>(src_record.a1);
         src_view.col_idx = reinterpret_cast<std::uint32_t *>(src_record.a2);
@@ -216,8 +216,8 @@ int fill_bucketed_sliced_execution_partition_cuda(bucketed_sliced_ell_partition 
                      cudaMemcpyDeviceToHost);
     if (err != cudaSuccess) goto done;
     for (std::uint32_t segment = 0u; segment < out->segment_count; ++segment) {
-        sparse::sliced_ell *dst = out->segments + segment;
-        const std::size_t slots = (std::size_t) sparse::total_slots(dst);
+        ::cellerator::tensor::base::sliced_ell *dst = out->segments + segment;
+        const std::size_t slots = (std::size_t) ::cellerator::tensor::base::total_slots(dst);
         if (slots == 0u) continue;
         err = cudaMemcpy(dst->col_idx,
                          d_dst_col_idx + segment_slot_offsets[segment],

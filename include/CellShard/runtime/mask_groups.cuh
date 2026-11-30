@@ -3,6 +3,7 @@
 #include "device.hh"
 #include "device_bindings.cuh"
 #include "distributed.hh"
+#include <CellShard/formats/compressed_device_view.cuh>
 
 #include <cstddef>
 #include <cstdint>
@@ -115,8 +116,8 @@ struct alignas(16) masked_sparse_reoptimize_metadata {
 };
 
 struct alignas(16) masked_sparse_reoptimize_result {
-    device::compressed_view compressed;
-    device::blocked_ell_view blocked_ell;
+    ::cellshard::device::CompressedView compressed;
+    ::cellerator::tensor::base::device::BlockedEllView blocked_ell;
     masked_sparse_reoptimize_metadata metadata;
 };
 
@@ -170,42 +171,42 @@ int upload_feature_group_masks(sparse_group_reduce_workspace *workspace,
                                unsigned int cols,
                                const std::uint32_t *host_masks);
 
-int compute_sparse_group_reduce(const device::blocked_ell_view *src,
+int compute_sparse_group_reduce(const ::cellerator::tensor::base::device::BlockedEllView *src,
                                 sparse_group_reduce_workspace *workspace,
                                 const group_mask_config_view *groups,
                                 const row_feature_mask_view *masks,
                                 const sparse_group_filter_params *filter,
                                 sparse_group_reduce_result *out);
 
-int compute_sparse_group_reduce(const device::sliced_ell_view *src,
+int compute_sparse_group_reduce(const ::cellerator::tensor::base::device::SlicedEllView *src,
                                 sparse_group_reduce_workspace *workspace,
                                 const group_mask_config_view *groups,
                                 const row_feature_mask_view *masks,
                                 const sparse_group_filter_params *filter,
                                 sparse_group_reduce_result *out);
 
-int compute_sparse_group_reduce_compressed_fallback(const device::compressed_view *src,
+int compute_sparse_group_reduce_compressed_fallback(const ::cellshard::device::CompressedView *src,
                                                    sparse_group_reduce_workspace *workspace,
                                                    const group_mask_config_view *groups,
                                                    const row_feature_mask_view *masks,
                                                    const sparse_group_filter_params *filter,
                                                    sparse_group_reduce_result *out);
 
-int compute_sparse_group_reduce_fleet(const device::blocked_ell_view *src_by_slot,
+int compute_sparse_group_reduce_fleet(const ::cellerator::tensor::base::device::BlockedEllView *src_by_slot,
                                       sparse_group_reduce_fleet_workspace *fleet,
                                       const group_mask_config_view *groups,
                                       const row_feature_mask_view *masks,
                                       const sparse_group_filter_params *filter,
                                       sparse_group_reduce_fleet_result *out);
 
-int compute_sparse_group_reduce_fleet(const device::sliced_ell_view *src_by_slot,
+int compute_sparse_group_reduce_fleet(const ::cellerator::tensor::base::device::SlicedEllView *src_by_slot,
                                       sparse_group_reduce_fleet_workspace *fleet,
                                       const group_mask_config_view *groups,
                                       const row_feature_mask_view *masks,
                                       const sparse_group_filter_params *filter,
                                       sparse_group_reduce_fleet_result *out);
 
-int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
+int manual_reoptimize_masked_sparse(const ::cellerator::tensor::base::device::BlockedEllView *src,
                                     const row_feature_mask_view *masks,
                                     const masked_sparse_reoptimize_config *config,
                                     masked_sparse_reoptimize_workspace *workspace,

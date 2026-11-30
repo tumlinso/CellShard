@@ -4,13 +4,13 @@
 #define CELLSHARD_ENABLE_CELLERATOR_QUANTIZED 1
 #endif
 
-#include "../../formats/compressed.cuh"
-#include "../../formats/blocked_ell.cuh"
+#include <CellShard/formats/compressed.cuh>
+#include <Cellerator/tensor/base/blocked_ell.cuh>
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
 #include "../../formats/quantized_blocked_ell.cuh"
 #endif
-#include "../../formats/sliced_ell.cuh"
-#include "../../formats/dense.cuh"
+#include <Cellerator/tensor/base/sliced_ell.cuh>
+#include <CellShard/formats/dense.cuh>
 #include "../../core/real.cuh"
 #include "../../runtime/storage/shard_storage.cuh"
 #include "../../runtime/layout/sharded.cuh"
@@ -319,7 +319,7 @@ struct bucketed_blocked_ell_partition {
     std::uint32_t cols;
     std::uint32_t nnz;
     std::uint32_t segment_count;
-    sparse::blocked_ell *segments;
+    ::cellerator::tensor::base::blocked_ell *segments;
     std::uint32_t *segment_row_offsets;
     std::uint32_t *exec_to_canonical_rows;
     std::uint32_t *canonical_to_exec_rows;
@@ -345,7 +345,7 @@ inline void clear(bucketed_blocked_ell_partition *part) {
     std::uint32_t i = 0u;
     if (part == nullptr) return;
     if (part->segments != nullptr) {
-        for (i = 0u; i < part->segment_count; ++i) sparse::clear(part->segments + i);
+        for (i = 0u; i < part->segment_count; ++i) clear(part->segments + i);
     }
     std::free(part->segments);
     std::free(part->segment_row_offsets);
@@ -397,7 +397,7 @@ struct bucketed_sliced_ell_partition {
     std::uint32_t cols;
     std::uint32_t nnz;
     std::uint32_t segment_count;
-    sparse::sliced_ell *segments;
+    ::cellerator::tensor::base::sliced_ell *segments;
     std::uint32_t *segment_row_offsets;
     std::uint32_t *exec_to_canonical_rows;
     std::uint32_t *canonical_to_exec_rows;
@@ -425,7 +425,7 @@ inline void clear(bucketed_sliced_ell_partition *part) {
     std::uint32_t i = 0u;
     if (part == nullptr) return;
     if (part->segments != nullptr) {
-        for (i = 0u; i < part->segment_count; ++i) sparse::clear(part->segments + i);
+        for (i = 0u; i < part->segment_count; ++i) clear(part->segments + i);
     }
     std::free(part->segments);
     std::free(part->segment_row_offsets);
@@ -476,7 +476,7 @@ struct dataset_sliced_bucketed_device_partition_view {
     unsigned long partition_id;
     std::uint32_t segment_count;
     const bucketed_sliced_ell_partition *host_partition;
-    const device::partition_record<sparse::sliced_ell> *device_segments;
+    const device::partition_record<::cellerator::tensor::base::sliced_ell> *device_segments;
     std::uint64_t resident_bytes;
     std::uint64_t execution_plan_generation;
     std::uint64_t pack_generation;
@@ -597,7 +597,7 @@ int bind_dataset_h5_builder(shard_storage *s, const char *path);
 int bind_dataset_h5_owner_runtime(shard_storage *s, const char *path);
 int append_blocked_ell_partition_h5(const char *filename,
                                unsigned long partition_id,
-                               const sparse::blocked_ell *part);
+                               const ::cellerator::tensor::base::blocked_ell *part);
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
 int append_quantized_blocked_ell_partition_h5(const char *filename,
                                               unsigned long partition_id,
@@ -608,7 +608,7 @@ int append_sliced_ell_partition_h5(const char *filename,
                                    const bucketed_sliced_ell_partition *part);
 int append_dense_partition_h5(const char *filename,
                               unsigned long partition_id,
-                              const dense *part);
+                              const ::cellshard::dense *part);
 int append_bucketed_blocked_ell_shard_h5(const char *filename,
                                          unsigned long shard_id,
                                          const bucketed_blocked_ell_shard *shard);
@@ -641,7 +641,7 @@ int unpin_dataset_h5_cache_shard(shard_storage *s, unsigned long shard_id);
 int evict_dataset_h5_cache_shard(shard_storage *s, unsigned long shard_id);
 int invalidate_dataset_h5_cache(shard_storage *s);
 int load_dataset_blocked_ell_h5_header(const char *filename,
-                                      sharded<sparse::blocked_ell> *m,
+                                      sharded<::cellerator::tensor::base::blocked_ell> *m,
                                       shard_storage *s);
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
 int load_dataset_quantized_blocked_ell_h5_header(const char *filename,
@@ -649,15 +649,15 @@ int load_dataset_quantized_blocked_ell_h5_header(const char *filename,
                                                  shard_storage *s);
 #endif
 int load_dataset_sliced_ell_h5_header(const char *filename,
-                                      sharded<sparse::sliced_ell> *m,
+                                      sharded<::cellerator::tensor::base::sliced_ell> *m,
                                       shard_storage *s);
 int load_dataset_dense_h5_header(const char *filename,
-                                 sharded<dense> *m,
+                                 sharded<::cellshard::dense> *m,
                                  shard_storage *s);
-int prefetch_dataset_blocked_ell_h5_partition_cache(const sharded<sparse::blocked_ell> *m,
+int prefetch_dataset_blocked_ell_h5_partition_cache(const sharded<::cellerator::tensor::base::blocked_ell> *m,
                                               shard_storage *s,
                                               unsigned long partition_id);
-int prefetch_dataset_blocked_ell_h5_shard_cache(const sharded<sparse::blocked_ell> *m,
+int prefetch_dataset_blocked_ell_h5_shard_cache(const sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                shard_storage *s,
                                                unsigned long shard_id);
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
@@ -668,16 +668,16 @@ int prefetch_dataset_quantized_blocked_ell_h5_shard_cache(const sharded<sparse::
                                                           shard_storage *s,
                                                           unsigned long shard_id);
 #endif
-int prefetch_dataset_sliced_ell_h5_partition_cache(const sharded<sparse::sliced_ell> *m,
+int prefetch_dataset_sliced_ell_h5_partition_cache(const sharded<::cellerator::tensor::base::sliced_ell> *m,
                                                    shard_storage *s,
                                                    unsigned long partition_id);
-int prefetch_dataset_sliced_ell_h5_shard_cache(const sharded<sparse::sliced_ell> *m,
+int prefetch_dataset_sliced_ell_h5_shard_cache(const sharded<::cellerator::tensor::base::sliced_ell> *m,
                                                shard_storage *s,
                                                unsigned long shard_id);
-int prefetch_dataset_dense_h5_partition_cache(const sharded<dense> *m,
+int prefetch_dataset_dense_h5_partition_cache(const sharded<::cellshard::dense> *m,
                                               shard_storage *s,
                                               unsigned long partition_id);
-int prefetch_dataset_dense_h5_shard_cache(const sharded<dense> *m,
+int prefetch_dataset_dense_h5_shard_cache(const sharded<::cellshard::dense> *m,
                                           shard_storage *s,
                                           unsigned long shard_id);
 int warm_dataset_blocked_ell_h5_cache_range(const char *filename,
@@ -707,16 +707,16 @@ int warm_dataset_dense_h5_cache_range(const char *filename,
 int warm_dataset_dense_h5_cache(const char *filename,
                                 const char *cache_root);
 int fetch_dataset_blocked_ell_h5_pack_partition(bucketed_blocked_ell_partition *out,
-                                                const sharded<sparse::blocked_ell> *m,
+                                                const sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                 const shard_storage *s,
                                                 unsigned long partition_id);
 int fetch_dataset_sliced_ell_h5_bucketed_partition(bucketed_sliced_ell_partition *out,
-                                                   const sharded<sparse::sliced_ell> *m,
+                                                   const sharded<::cellerator::tensor::base::sliced_ell> *m,
                                                    const shard_storage *s,
                                                    unsigned long partition_id);
 #if CELLSHARD_ENABLE_CUDA
 int acquire_dataset_sliced_ell_h5_bucketed_partition_device(dataset_sliced_bucketed_device_partition_view *out,
-                                                            const sharded<sparse::sliced_ell> *m,
+                                                            const sharded<::cellerator::tensor::base::sliced_ell> *m,
                                                             const shard_storage *s,
                                                             unsigned long partition_id,
                                                             int device_id,
@@ -726,10 +726,10 @@ int clear_dataset_sliced_ell_h5_bucketed_device_cache(const char *source_path,
                                                       int device_id);
 int clear_all_dataset_sliced_ell_h5_bucketed_device_caches();
 #endif
-int fetch_dataset_blocked_ell_h5_partition(sharded<sparse::blocked_ell> *m,
+int fetch_dataset_blocked_ell_h5_partition(sharded<::cellerator::tensor::base::blocked_ell> *m,
                                      const shard_storage *s,
                                      unsigned long partition_id);
-int fetch_dataset_blocked_ell_h5_shard(sharded<sparse::blocked_ell> *m,
+int fetch_dataset_blocked_ell_h5_shard(sharded<::cellerator::tensor::base::blocked_ell> *m,
                                       const shard_storage *s,
                                       unsigned long shard_id);
 #if CELLSHARD_ENABLE_CELLERATOR_QUANTIZED
@@ -740,27 +740,27 @@ int fetch_dataset_quantized_blocked_ell_h5_shard(sharded<sparse::quantized_block
                                                  const shard_storage *s,
                                                  unsigned long shard_id);
 #endif
-int fetch_dataset_sliced_ell_h5_partition(sharded<sparse::sliced_ell> *m,
+int fetch_dataset_sliced_ell_h5_partition(sharded<::cellerator::tensor::base::sliced_ell> *m,
                                           const shard_storage *s,
                                           unsigned long partition_id);
-int fetch_dataset_sliced_ell_h5_shard(sharded<sparse::sliced_ell> *m,
+int fetch_dataset_sliced_ell_h5_shard(sharded<::cellerator::tensor::base::sliced_ell> *m,
                                       const shard_storage *s,
                                       unsigned long shard_id);
-int fetch_dataset_dense_h5_partition(sharded<dense> *m,
+int fetch_dataset_dense_h5_partition(sharded<::cellshard::dense> *m,
                                      const shard_storage *s,
                                      unsigned long partition_id);
-int fetch_dataset_dense_h5_shard(sharded<dense> *m,
+int fetch_dataset_dense_h5_shard(sharded<::cellshard::dense> *m,
                                  const shard_storage *s,
                                  unsigned long shard_id);
 int build_bucketed_blocked_ell_partition(bucketed_blocked_ell_partition *out,
-                                         const sparse::blocked_ell *part,
+                                         const ::cellerator::tensor::base::blocked_ell *part,
                                          std::uint32_t requested_bucket_count,
                                          std::uint64_t *bucketed_bytes_out);
 int build_bucketed_sliced_ell_partition(bucketed_sliced_ell_partition *out,
-                                        const sparse::sliced_ell *part,
+                                        const ::cellerator::tensor::base::sliced_ell *part,
                                         std::uint32_t requested_bucket_count,
                                         std::uint64_t *bucketed_bytes_out);
-int choose_bucket_count_for_sliced_ell_partition(const sparse::sliced_ell *part,
+int choose_bucket_count_for_sliced_ell_partition(const ::cellerator::tensor::base::sliced_ell *part,
                                                  std::uint32_t *bucket_count_out,
                                                  std::uint64_t *bucketed_bytes_out);
 
@@ -770,13 +770,13 @@ inline int bind_dataset_h5_partition_cache(shard_storage *s, const char *cache_d
     return bind_dataset_h5_cache(s, cache_dir);
 }
 
-inline int prefetch_dataset_blocked_ell_h5_partition_to_cache(const sharded<sparse::blocked_ell> *m,
+inline int prefetch_dataset_blocked_ell_h5_partition_to_cache(const sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                         const shard_storage *s,
                                                         unsigned long partition_id) {
     return prefetch_dataset_blocked_ell_h5_partition_cache(m, const_cast<shard_storage *>(s), partition_id);
 }
 
-inline int prefetch_dataset_blocked_ell_h5_shard_to_cache(const sharded<sparse::blocked_ell> *m,
+inline int prefetch_dataset_blocked_ell_h5_shard_to_cache(const sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                          const shard_storage *s,
                                                          unsigned long shard_id) {
     return prefetch_dataset_blocked_ell_h5_shard_cache(m, const_cast<shard_storage *>(s), shard_id);

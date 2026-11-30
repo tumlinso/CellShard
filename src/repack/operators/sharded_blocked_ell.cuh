@@ -34,9 +34,9 @@ struct alignas(16) sharded_blocked_ell_repack_stats {
 };
 
 struct alignas(16) sharded_blocked_ell_repack_result {
-    device::compressed_view filtered;
+    ::cellshard::device::CompressedView filtered;
     bucket::compressed_major_bucket_result bucketed;
-    device::blocked_ell_view rebuilt;
+    ::cellerator::tensor::base::device::BlockedEllView rebuilt;
     bucket::major_nnz_bucket_plan_view bucket_plan;
     sharded_blocked_ell_repack_stats stats;
     unsigned long shard_id;
@@ -50,8 +50,8 @@ struct alignas(16) sharded_blocked_ell_repack_workspace {
     unsigned long part_capacity;
     void *h_part_block;
     void *d_part_block;
-    const device::blocked_ell_view **h_part_views;
-    const device::blocked_ell_view **d_part_views;
+    const ::cellerator::tensor::base::device::BlockedEllView **h_part_views;
+    const ::cellerator::tensor::base::device::BlockedEllView **d_part_views;
     types::idx_t *h_part_row_offsets;
     types::idx_t *d_part_row_offsets;
 
@@ -162,18 +162,18 @@ __host__ __forceinline__ int reserve_parts(sharded_blocked_ell_repack_workspace 
     ws->d_part_row_offsets = 0;
 
     if (part_count != 0ul) {
-        const std::size_t h_rows_offset = detail::align_up_bytes_((std::size_t) part_count * sizeof(const device::blocked_ell_view *), alignof(types::idx_t));
+        const std::size_t h_rows_offset = detail::align_up_bytes_((std::size_t) part_count * sizeof(const ::cellerator::tensor::base::device::BlockedEllView *), alignof(types::idx_t));
         const std::size_t h_total_bytes = h_rows_offset + (std::size_t) (part_count + 1ul) * sizeof(types::idx_t);
-        const std::size_t d_rows_offset = detail::align_up_bytes_((std::size_t) part_count * sizeof(const device::blocked_ell_view *), alignof(types::idx_t));
+        const std::size_t d_rows_offset = detail::align_up_bytes_((std::size_t) part_count * sizeof(const ::cellerator::tensor::base::device::BlockedEllView *), alignof(types::idx_t));
         const std::size_t d_total_bytes = d_rows_offset + (std::size_t) (part_count + 1ul) * sizeof(types::idx_t);
 
         if (!detail::repack_cuda_check(cudaMallocHost(&ws->h_part_block, h_total_bytes), "cudaMallocHost repack h_part_block")) return 0;
         std::memset(ws->h_part_block, 0, h_total_bytes);
-        ws->h_part_views = (const device::blocked_ell_view **) ws->h_part_block;
+        ws->h_part_views = (const ::cellerator::tensor::base::device::BlockedEllView **) ws->h_part_block;
         ws->h_part_row_offsets = (types::idx_t *) ((char *) ws->h_part_block + h_rows_offset);
 
         if (!detail::repack_cuda_check(cudaMalloc(&ws->d_part_block, d_total_bytes), "cudaMalloc repack d_part_block")) return 0;
-        ws->d_part_views = (const device::blocked_ell_view **) ws->d_part_block;
+        ws->d_part_views = (const ::cellerator::tensor::base::device::BlockedEllView **) ws->d_part_block;
         ws->d_part_row_offsets = (types::idx_t *) ((char *) ws->d_part_block + d_rows_offset);
     }
 
@@ -391,8 +391,8 @@ __host__ __forceinline__ int reserve_rebuilt_storage(
 }
 
 __host__ __forceinline__ int build_repacked_shard_blocked_ell(
-    const device::sharded_device<sparse::blocked_ell> *state,
-    const sharded<sparse::blocked_ell> *view,
+    const device::sharded_device<::cellerator::tensor::base::blocked_ell> *state,
+    const sharded<::cellerator::tensor::base::blocked_ell> *view,
     unsigned long shard_id,
     const sharded_blocked_ell_repack_config *cfg,
     const unsigned char *d_keep_rows,
@@ -427,14 +427,14 @@ __host__ __forceinline__ int build_repacked_shard_blocked_ell(
     if (!reserve_parts(ws, part_end - part_begin)) return 0;
     for (local_part = 0; part_begin + local_part < part_end; ++local_part) {
         const unsigned long part_id = part_begin + local_part;
-        const device::partition_record<sparse::blocked_ell> *record = state->parts + part_id;
+        const device::partition_record<::cellerator::tensor::base::blocked_ell> *record = state->parts + part_id;
         if (part_id >= state->capacity || record->view == 0 || record->device_id != ws->device) return 0;
-        ws->h_part_views[local_part] = (const device::blocked_ell_view *) record->view;
+        ws->h_part_views[local_part] = (const ::cellerator::tensor::base::device::BlockedEllView *) record->view;
         ws->h_part_row_offsets[local_part + 1ul] = ws->h_part_row_offsets[local_part] + (types::idx_t) view->partition_rows[part_id];
     }
     if (!detail::repack_cuda_check(cudaMemcpyAsync(ws->d_part_views,
                                                    ws->h_part_views,
-                                                   (std::size_t) (part_end - part_begin) * sizeof(const device::blocked_ell_view *),
+                                                   (std::size_t) (part_end - part_begin) * sizeof(const ::cellerator::tensor::base::device::BlockedEllView *),
                                                    cudaMemcpyHostToDevice,
                                                    ws->stream),
                                    "copy repack part views")) return 0;
@@ -511,9 +511,9 @@ __host__ __forceinline__ int build_repacked_shard_blocked_ell(
     local.filtered.rows = cfg->output_rows;
     local.filtered.cols = cfg->output_cols;
     local.filtered.nnz = live_nnz;
-    local.filtered.axis = sparse::compressed_by_row;
-    local.filtered.majorPtr = ws->d_filtered_major_ptr;
-    local.filtered.minorIdx = ws->d_filtered_minor_idx;
+    local.filtered.axis = ::cellshard::compressed_by_row;
+    local.filtered.major_ptr = ws->d_filtered_major_ptr;
+    local.filtered.minor_idx = ws->d_filtered_minor_idx;
     local.filtered.val = ws->d_filtered_val;
     local.shard_id = shard_id;
     local.stats.kept_rows = (types::dim_t) kept_rows;
@@ -577,18 +577,18 @@ __host__ __forceinline__ int build_repacked_shard_blocked_ell(
 
         if (!convert::build_coo_from_compressed_raw(local.bucketed.rebuilt.rows,
                                                     local.bucketed.rebuilt.nnz,
-                                                    local.bucketed.rebuilt.majorPtr,
-                                                    local.bucketed.rebuilt.minorIdx,
+                                                    local.bucketed.rebuilt.major_ptr,
+                                                    local.bucketed.rebuilt.minor_idx,
                                                     local.bucketed.rebuilt.val,
                                                     ws->d_row_idx,
-                                                    const_cast<types::idx_t *>(local.bucketed.rebuilt.minorIdx),
+                                                    const_cast<types::idx_t *>(local.bucketed.rebuilt.minor_idx),
                                                     const_cast<real::storage_t *>(local.bucketed.rebuilt.val),
                                                     ws->stream)) return 0;
 
         kernels::build_block_sort_keys<<<grid, block, 0, ws->stream>>>(
             live_nnz,
             ws->d_row_idx,
-            local.bucketed.rebuilt.minorIdx,
+            local.bucketed.rebuilt.minor_idx,
             cfg->block_size,
             ws->d_sort_keys_in,
             ws->d_sort_pos_in
@@ -689,7 +689,7 @@ __host__ __forceinline__ int build_repacked_shard_blocked_ell(
                 ws->d_group_ids,
                 ws->d_row_block_offsets,
                 ws->d_row_idx,
-                local.bucketed.rebuilt.minorIdx,
+                local.bucketed.rebuilt.minor_idx,
                 local.bucketed.rebuilt.val,
                 cfg->block_size,
                 ell_width,

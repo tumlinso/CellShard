@@ -229,15 +229,15 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
     dataset_feature_offsets.push_back((std::uint64_t) dataset_feature_to_global.size());
     for (manifest_i = 0; manifest_i < plans.size(); ++manifest_i) {
         partition windows;
-        sharded<sparse::compressed> window_compressed;
-        sharded<sparse::coo> window_view;
-        sparse::sliced_ell sliced_part;
+        sharded<::cellshard::compressed> window_compressed;
+        sharded<::cellshard::triplet> window_view;
+        ::cellerator::tensor::base::sliced_ell sliced_part;
         unsigned long window_i = 0;
 
         init(&windows);
         init(&window_compressed);
         init(&window_view);
-        sparse::init(&sliced_part);
+        init(&sliced_part);
         if (!build_by_bytes(&windows,
                             plans[manifest_i].part_rows.data(),
                             plans[manifest_i].part_bytes.data(),
@@ -274,7 +274,7 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
                 clear(&windows);
                 clear(&window_compressed);
                 clear(&window_view);
-                sparse::clear(&sliced_part);
+                clear(&sliced_part);
                 goto done;
             }
 
@@ -295,15 +295,15 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
                     clear(&windows);
                     clear(&window_compressed);
                     clear(&window_view);
-                    sparse::clear(&sliced_part);
+                    clear(&sliced_part);
                     goto done;
                 }
                 plans[manifest_i].part_aux[(std::size_t) (windows.ranges[window_i].part_begin + local_part)] =
-                    cellshard::sparse::pack_sliced_ell_aux(sliced_part.slice_count, cellshard::sparse::total_slots(&sliced_part));
+                    ::cellerator::tensor::base::pack_sliced_ell_aux(sliced_part.slice_count, ::cellerator::tensor::base::total_slots(&sliced_part));
                 plans[manifest_i].part_nnz[(std::size_t) (windows.ranges[window_i].part_begin + local_part)] =
                     (unsigned long) sliced_part.nnz;
                 plans[manifest_i].part_bytes[(std::size_t) (windows.ranges[window_i].part_begin + local_part)] =
-                    (unsigned long) sparse::bytes(&sliced_part);
+                    (unsigned long) bytes(&sliced_part);
                 plans[manifest_i].spool_paths[(std::size_t) (windows.ranges[window_i].part_begin + local_part)] =
                     build_ingest_spool_part_path(spool_root, global_part_id);
                 part_nnz[(std::size_t) global_part_id] = (std::uint64_t) sliced_part.nnz;
@@ -314,11 +314,11 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
                     clear(&windows);
                     clear(&window_compressed);
                     clear(&window_view);
-                    sparse::clear(&sliced_part);
+                    clear(&sliced_part);
                     goto done;
                 }
-                sparse::clear(&sliced_part);
-                sparse::init(&sliced_part);
+                clear(&sliced_part);
+                init(&sliced_part);
             }
             clear(&window_compressed);
             init(&window_compressed);
@@ -328,7 +328,7 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
 
         clear(&windows);
         clear(&window_compressed);
-        sparse::clear(&sliced_part);
+        clear(&sliced_part);
     }
     if (!build_sliced_ell_shards(&shard_plan,
                                  (const unsigned long *) part_rows.data(),
@@ -345,7 +345,7 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
 
     codec.codec_id = 0u;
     codec.family = cellshard::dataset_codec_family_sliced_ell;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.scale_value_code = 0u;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     codec.flags = 0u;
@@ -395,37 +395,37 @@ static inline int convert_manifest_dataset_to_hdf5(const manifest *m,
 
     for (unsigned long shard_id = 0; shard_id < shard_plan.count; ++shard_id) {
         const shard_range &range = shard_plan.ranges[shard_id];
-        std::vector<sparse::sliced_ell> shard_parts;
+        std::vector<::cellerator::tensor::base::sliced_ell> shard_parts;
         shard_parts.resize((std::size_t) (range.part_end - range.part_begin));
-        for (sparse::sliced_ell &part : shard_parts) sparse::init(&part);
+        for (::cellerator::tensor::base::sliced_ell &part : shard_parts) init(&part);
         for (unsigned long global_part_id = range.part_begin; global_part_id < range.part_end; ++global_part_id) {
             const std::string *spool_path = find_spool_path_for_part(plans, global_part_id);
             const std::size_t local_part = (std::size_t) (global_part_id - range.part_begin);
             if (spool_path == nullptr
                 || spool_path->empty()
                 || !cellshard::load(spool_path->c_str(), &shard_parts[local_part])) {
-                for (sparse::sliced_ell &part : shard_parts) sparse::clear(&part);
+                for (::cellerator::tensor::base::sliced_ell &part : shard_parts) clear(&part);
                 goto done;
             }
             {
                 std::uint32_t bucket_count = 1u;
                 std::uint64_t execution_bytes = 0u;
                 cellshard::bucketed_sliced_ell_partition persisted_part;
-                cellshard::init(&persisted_part);
+                init(&persisted_part);
                 if (!choose_bucket_count_for_sliced_part_exact(&shard_parts[local_part], &bucket_count, &execution_bytes)
                     || !cellshard::build_bucketed_sliced_ell_partition(&persisted_part,
                                                                        &shard_parts[local_part],
                                                                        bucket_count,
                                                                        &execution_bytes)
                     || !cellshard::append_sliced_ell_partition_h5(out_path, global_part_id, &persisted_part)) {
-                    cellshard::clear(&persisted_part);
-                    for (sparse::sliced_ell &part : shard_parts) sparse::clear(&part);
+                    clear(&persisted_part);
+                    for (::cellerator::tensor::base::sliced_ell &part : shard_parts) clear(&part);
                     goto done;
                 }
-                cellshard::clear(&persisted_part);
+                clear(&persisted_part);
             }
         }
-        for (sparse::sliced_ell &part : shard_parts) sparse::clear(&part);
+        for (::cellerator::tensor::base::sliced_ell &part : shard_parts) clear(&part);
     }
 
     if (!opts->cache_root.empty()

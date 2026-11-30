@@ -1,6 +1,6 @@
 #include <CellShard/runtime/mask_groups.cuh>
 
-#include <CellShard/formats/blocked_ell.cuh>
+#include <Cellerator/tensor/base/blocked_ell.cuh>
 #include <CellShard/formats/compressed.cuh>
 
 #include <cstdio>
@@ -104,7 +104,7 @@ __device__ __forceinline__ void emit_empty_row(unsigned int row,
 }
 
 __global__ void compute_group_reduce_blocked_ell_kernel(
-    device::blocked_ell_view src,
+    ::cellerator::tensor::base::device::BlockedEllView src,
     const std::uint32_t *__restrict__ feature_group_masks,
     row_feature_mask_view masks,
     unsigned int group_count,
@@ -146,8 +146,8 @@ __global__ void compute_group_reduce_blocked_ell_kernel(
             const unsigned int lane_in_block = block_size != 0u ? ell_col % block_size : 0u;
             const unsigned int block_col = ell_width_blocks != 0u
                 ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                : sparse::blocked_ell_invalid_col;
-            const unsigned int gene = block_col != sparse::blocked_ell_invalid_col
+                : ::cellerator::tensor::base::blocked_ell_invalid_col;
+            const unsigned int gene = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
                 ? block_col * block_size + lane_in_block
                 : src.cols;
             const float value = __half2float(src.val[(unsigned long) row * src.ell_cols + ell_col]);
@@ -198,7 +198,7 @@ __global__ void compute_group_reduce_blocked_ell_kernel(
 }
 
 __global__ void compute_group_reduce_sliced_ell_kernel(
-    device::sliced_ell_view src,
+    ::cellerator::tensor::base::device::SlicedEllView src,
     const std::uint32_t *__restrict__ feature_group_masks,
     row_feature_mask_view masks,
     unsigned int group_count,
@@ -297,7 +297,7 @@ __global__ void compute_group_reduce_sliced_ell_kernel(
 }
 
 __global__ void compute_group_reduce_compressed_kernel(
-    device::compressed_view src,
+    ::cellshard::device::CompressedView src,
     const std::uint32_t *__restrict__ feature_group_masks,
     row_feature_mask_view masks,
     unsigned int group_count,
@@ -328,11 +328,11 @@ __global__ void compute_group_reduce_compressed_kernel(
             continue;
         }
 
-        const unsigned int begin = src.majorPtr[row];
-        const unsigned int end = src.majorPtr[row + 1u];
+        const unsigned int begin = src.major_ptr[row];
+        const unsigned int end = src.major_ptr[row + 1u];
         float sum = 0.0f, vmax = 0.0f, detected = 0.0f;
         for (unsigned int idx = begin + lane; idx < end; idx += 32u) {
-            const unsigned int col = src.minorIdx[idx];
+            const unsigned int col = src.minor_idx[idx];
             const float value = __half2float(src.val[idx]);
             if (col < src.cols && value != 0.0f && feature_participates(masks, col)) {
                 sum += value;
@@ -379,7 +379,7 @@ __global__ void compute_group_reduce_compressed_kernel(
     }
 }
 
-__global__ void count_masked_blocked_ell_rows_kernel(device::blocked_ell_view src,
+__global__ void count_masked_blocked_ell_rows_kernel(::cellerator::tensor::base::device::BlockedEllView src,
                                                      row_feature_mask_view masks,
                                                      unsigned int output_rows,
                                                      unsigned int output_cols,
@@ -399,8 +399,8 @@ __global__ void count_masked_blocked_ell_rows_kernel(device::blocked_ell_view sr
             const unsigned int lane_in_block = block_size != 0u ? ell_col % block_size : 0u;
             const unsigned int block_col = ell_width_blocks != 0u
                 ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                : sparse::blocked_ell_invalid_col;
-            const unsigned int col = block_col != sparse::blocked_ell_invalid_col ? block_col * block_size + lane_in_block : src.cols;
+                : ::cellerator::tensor::base::blocked_ell_invalid_col;
+            const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col ? block_col * block_size + lane_in_block : src.cols;
             const float value = __half2float(src.val[(unsigned long) row * src.ell_cols + ell_col]);
             if (col < src.cols && value != 0.0f && feature_participates(masks, col)) {
                 const unsigned int out_col = remapped_feature_or_self(masks, col);
@@ -422,7 +422,7 @@ __global__ void prefix_sum_major_ptr_serial_kernel(unsigned int rows, unsigned i
     major_ptr[rows] = sum;
 }
 
-__global__ void scatter_masked_blocked_ell_to_compressed_kernel(device::blocked_ell_view src,
+__global__ void scatter_masked_blocked_ell_to_compressed_kernel(::cellerator::tensor::base::device::BlockedEllView src,
                                                                 row_feature_mask_view masks,
                                                                 unsigned int output_rows,
                                                                 unsigned int output_cols,
@@ -444,8 +444,8 @@ __global__ void scatter_masked_blocked_ell_to_compressed_kernel(device::blocked_
             const unsigned int lane_in_block = block_size != 0u ? ell_col % block_size : 0u;
             const unsigned int block_col = ell_width_blocks != 0u
                 ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                : sparse::blocked_ell_invalid_col;
-            const unsigned int col = block_col != sparse::blocked_ell_invalid_col ? block_col * block_size + lane_in_block : src.cols;
+                : ::cellerator::tensor::base::blocked_ell_invalid_col;
+            const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col ? block_col * block_size + lane_in_block : src.cols;
             const __half hvalue = src.val[(unsigned long) row * src.ell_cols + ell_col];
             const float value = __half2float(hvalue);
             if (col < src.cols && value != 0.0f && feature_participates(masks, col)) {
@@ -499,7 +499,7 @@ int ensure_private_state(masked_sparse_reoptimize_workspace *workspace) {
 int reserve_reopt_compressed(masked_sparse_reoptimize_workspace *workspace,
                              unsigned int rows,
                              unsigned int nnz,
-                             device::compressed_view *out) {
+                             ::cellshard::device::CompressedView *out) {
     if (workspace == nullptr || out == nullptr) return 0;
     if (!ensure_private_state(workspace)) return 0;
     masked_reoptimize_private *state = private_state(workspace);
@@ -519,8 +519,8 @@ int reserve_reopt_compressed(masked_sparse_reoptimize_workspace *workspace,
         state->compressed_bytes = bytes;
     }
     char *base = (char *) state->compressed_block;
-    out->majorPtr = rows + 1u != 0u ? (unsigned int *) base : nullptr;
-    out->minorIdx = nnz != 0u ? (unsigned int *) (base + minor_offset) : nullptr;
+    out->major_ptr = rows + 1u != 0u ? (unsigned int *) base : nullptr;
+    out->minor_idx = nnz != 0u ? (unsigned int *) (base + minor_offset) : nullptr;
     out->val = nnz != 0u ? (__half *) (base + val_offset) : nullptr;
     return 1;
 }
@@ -793,7 +793,7 @@ int upload_feature_group_masks(sparse_group_reduce_workspace *workspace,
                    "cudaMemcpyAsync sparse feature group masks");
 }
 
-int compute_sparse_group_reduce(const device::blocked_ell_view *src,
+int compute_sparse_group_reduce(const ::cellerator::tensor::base::device::BlockedEllView *src,
                                 sparse_group_reduce_workspace *workspace,
                                 const group_mask_config_view *groups,
                                 const row_feature_mask_view *masks,
@@ -829,7 +829,7 @@ int compute_sparse_group_reduce(const device::blocked_ell_view *src,
     return 1;
 }
 
-int compute_sparse_group_reduce(const device::sliced_ell_view *src,
+int compute_sparse_group_reduce(const ::cellerator::tensor::base::device::SlicedEllView *src,
                                 sparse_group_reduce_workspace *workspace,
                                 const group_mask_config_view *groups,
                                 const row_feature_mask_view *masks,
@@ -865,14 +865,14 @@ int compute_sparse_group_reduce(const device::sliced_ell_view *src,
     return 1;
 }
 
-int compute_sparse_group_reduce_compressed_fallback(const device::compressed_view *src,
+int compute_sparse_group_reduce_compressed_fallback(const ::cellshard::device::CompressedView *src,
                                                    sparse_group_reduce_workspace *workspace,
                                                    const group_mask_config_view *groups,
                                                    const row_feature_mask_view *masks,
                                                    const sparse_group_filter_params *filter,
                                                    sparse_group_reduce_result *out) {
     if (src == nullptr || workspace == nullptr || filter == nullptr) return 0;
-    if (src->axis != sparse::compressed_by_row) return 0;
+    if (src->axis != ::cellshard::compressed_by_row) return 0;
     const unsigned int group_count = groups != nullptr ? groups->group_count : 0u;
     if (group_count > CELLSHARD_MAX_MASK_GROUPS) return 0;
     if (!reserve(workspace, src->rows, src->cols, src->nnz, group_count)) return 0;
@@ -902,7 +902,7 @@ int compute_sparse_group_reduce_compressed_fallback(const device::compressed_vie
     return 1;
 }
 
-int compute_sparse_group_reduce_fleet(const device::blocked_ell_view *src_by_slot,
+int compute_sparse_group_reduce_fleet(const ::cellerator::tensor::base::device::BlockedEllView *src_by_slot,
                                       sparse_group_reduce_fleet_workspace *fleet,
                                       const group_mask_config_view *groups,
                                       const row_feature_mask_view *masks,
@@ -922,7 +922,7 @@ int compute_sparse_group_reduce_fleet(const device::blocked_ell_view *src_by_slo
     return 1;
 }
 
-int compute_sparse_group_reduce_fleet(const device::sliced_ell_view *src_by_slot,
+int compute_sparse_group_reduce_fleet(const ::cellerator::tensor::base::device::SlicedEllView *src_by_slot,
                                       sparse_group_reduce_fleet_workspace *fleet,
                                       const group_mask_config_view *groups,
                                       const row_feature_mask_view *masks,
@@ -942,7 +942,7 @@ int compute_sparse_group_reduce_fleet(const device::sliced_ell_view *src_by_slot
     return 1;
 }
 
-int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
+int manual_reoptimize_masked_sparse(const ::cellerator::tensor::base::device::BlockedEllView *src,
                                     const row_feature_mask_view *masks,
                                     const masked_sparse_reoptimize_config *config,
                                     masked_sparse_reoptimize_workspace *workspace,
@@ -954,13 +954,13 @@ int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
     const unsigned int output_rows = config->output_rows != 0u ? config->output_rows : src->rows;
     const unsigned int output_cols = config->output_cols != 0u ? config->output_cols : src->cols;
     const unsigned int max_nnz = src->rows * src->ell_cols;
-    device::compressed_view compressed{};
+    ::cellshard::device::CompressedView compressed{};
     compressed.rows = output_rows;
     compressed.cols = output_cols;
     compressed.nnz = max_nnz;
-    compressed.axis = sparse::compressed_by_row;
+    compressed.axis = ::cellshard::compressed_by_row;
     if (!reserve_reopt_compressed(workspace, output_rows, max_nnz, &compressed)) return 0;
-    if (!cuda_ok(cudaMemsetAsync(compressed.majorPtr,
+    if (!cuda_ok(cudaMemsetAsync(compressed.major_ptr,
                                  0,
                                  (std::size_t) (output_rows + 1u) * sizeof(unsigned int),
                                  workspace->stream),
@@ -975,9 +975,9 @@ int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
         active_masks,
         output_rows,
         output_cols,
-        compressed.majorPtr);
+        compressed.major_ptr);
     if (!cuda_ok(cudaGetLastError(), "count_masked_blocked_ell_rows_kernel")) return 0;
-    prefix_sum_major_ptr_serial_kernel<<<1, 1, 0, workspace->stream>>>(output_rows, compressed.majorPtr);
+    prefix_sum_major_ptr_serial_kernel<<<1, 1, 0, workspace->stream>>>(output_rows, compressed.major_ptr);
     if (!cuda_ok(cudaGetLastError(), "prefix_sum_major_ptr_serial_kernel")) return 0;
     if (!cuda_ok(cudaMemsetAsync(row_write,
                                  0,
@@ -989,14 +989,14 @@ int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
         active_masks,
         output_rows,
         output_cols,
-        compressed.majorPtr,
+        compressed.major_ptr,
         row_write,
-        compressed.minorIdx,
+        compressed.minor_idx,
         compressed.val);
     if (!cuda_ok(cudaGetLastError(), "scatter_masked_blocked_ell_to_compressed_kernel")) return 0;
     unsigned int host_nnz = 0u;
     if (!cuda_ok(cudaMemcpyAsync(&host_nnz,
-                                 compressed.majorPtr + output_rows,
+                                 compressed.major_ptr + output_rows,
                                  sizeof(unsigned int),
                                  cudaMemcpyDeviceToHost,
                                  workspace->stream),
@@ -1005,7 +1005,7 @@ int manual_reoptimize_masked_sparse(const device::blocked_ell_view *src,
     compressed.nnz = host_nnz;
 
     out->compressed = compressed;
-    out->blocked_ell = device::blocked_ell_view{};
+    out->blocked_ell = ::cellerator::tensor::base::device::BlockedEllView{};
     out->metadata.kept_rows = output_rows;
     out->metadata.kept_features = output_cols;
     out->metadata.live_nnz = host_nnz;

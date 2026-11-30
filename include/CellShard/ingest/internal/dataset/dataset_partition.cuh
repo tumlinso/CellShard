@@ -6,8 +6,8 @@
 #include <cstring>
 #include <limits>
 
-#include <CellShard/formats/blocked_ell.cuh>
-#include <CellShard/formats/sliced_ell.cuh>
+#include <Cellerator/tensor/base/blocked_ell.cuh>
+#include <Cellerator/tensor/base/sliced_ell.cuh>
 
 namespace cellshard {
 namespace ingest {
@@ -167,8 +167,8 @@ static inline int build_blocked_ell_shards(partition *p,
         const std::uint64_t nnz = part_nnz != 0 ? (std::uint64_t) part_nnz[i] : 0u;
         const std::uint64_t bytes = part_bytes != 0 ? (std::uint64_t) part_bytes[i] : 0u;
         const unsigned long aux = part_aux != 0 ? part_aux[i] : 0ul;
-        const std::uint64_t block_size = (std::uint64_t) ::cellshard::sparse::unpack_blocked_ell_block_size(aux);
-        const std::uint64_t ell_width = (std::uint64_t) ::cellshard::sparse::unpack_blocked_ell_ell_width(aux);
+        const std::uint64_t block_size = (std::uint64_t) ::cellerator::tensor::base::unpack_blocked_ell_block_size(aux);
+        const std::uint64_t ell_width = (std::uint64_t) ::cellerator::tensor::base::unpack_blocked_ell_ell_width(aux);
         const std::uint64_t row_blocks = block_size != 0u ? (rows + block_size - 1u) / block_size : 0u;
         const std::uint64_t block_idx = row_blocks * ell_width;
         const std::uint64_t values = rows * ell_width * block_size;
@@ -242,7 +242,7 @@ static inline int build_sliced_ell_shards(partition *p,
         const std::uint64_t nnz = part_nnz != 0 ? (std::uint64_t) part_nnz[i] : 0u;
         const std::uint64_t bytes = part_bytes != 0 ? (std::uint64_t) part_bytes[i] : 0u;
         const std::uint64_t slots =
-            part_aux != 0 ? (std::uint64_t) ::cellshard::sparse::unpack_sliced_ell_total_slots(part_aux[i]) : 0u;
+            part_aux != 0 ? (std::uint64_t) ::cellerator::tensor::base::unpack_sliced_ell_total_slots(part_aux[i]) : 0u;
         const int break_bytes = target_bytes != 0ul && shard_bytes != 0u && shard_bytes + bytes > (std::uint64_t) target_bytes;
         const int break_rows = shard_rows != 0u && shard_rows + rows > max_u32;
         const int break_nnz = shard_nnz != 0u && shard_nnz + nnz > max_u32;

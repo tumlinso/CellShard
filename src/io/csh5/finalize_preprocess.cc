@@ -14,7 +14,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
                                                            std::uint64_t *cols_out,
                                                            std::uint64_t *nnz_out) {
     namespace fs = std::filesystem;
-    sharded<sparse::blocked_ell> matrix;
+    sharded<::cellerator::tensor::base::blocked_ell> matrix;
     shard_storage storage;
     hid_t file = (hid_t) -1, datasets = (hid_t) -1, provenance = (hid_t) -1, matrix_group_h5 = (hid_t) -1;
     owned_text_column dataset_ids, matrix_paths, feature_paths, barcode_paths, metadata_paths;
@@ -37,8 +37,8 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     std::vector<std::uint32_t> filtered_dataset_feature_to_global;
     std::vector<std::uint32_t> partition_dataset_ids;
     std::vector<std::uint32_t> col_remap;
-    std::vector<sparse::blocked_ell> filtered_parts;
-    std::vector<sparse::blocked_ell *> filtered_part_ptrs, compact_part_ptrs;
+    std::vector<::cellerator::tensor::base::blocked_ell> filtered_parts;
+    std::vector<::cellerator::tensor::base::blocked_ell *> filtered_part_ptrs, compact_part_ptrs;
     std::vector<std::uint64_t> part_rows, part_nnz, part_aux, part_row_offsets;
     std::vector<std::uint32_t> part_dataset_ids, part_codec_ids;
     std::vector<std::uint64_t> compact_part_rows, compact_part_nnz, compact_part_aux,
@@ -217,7 +217,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     part_row_offsets.assign((std::size_t) matrix.num_partitions + 1u, 0u);
     part_dataset_ids.assign((std::size_t) matrix.num_partitions, 0u);
     part_codec_ids.assign((std::size_t) matrix.num_partitions, 0u);
-    part_formats.assign((std::size_t) matrix.num_partitions, matrix_traits<sparse::blocked_ell>::bucketed_execution_format);
+    part_formats.assign((std::size_t) matrix.num_partitions, matrix_traits<::cellerator::tensor::base::blocked_ell>::bucketed_execution_format);
     part_block_sizes.assign((std::size_t) matrix.num_partitions, 0u);
     part_bucket_counts.assign((std::size_t) matrix.num_partitions, 1u);
     part_fill_ratios.assign((std::size_t) matrix.num_partitions, 0.0f);
@@ -312,8 +312,8 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     provenance_view.dataset_feature_to_global = filtered_dataset_feature_to_global.empty() ? nullptr : filtered_dataset_feature_to_global.data();
 
     codec.codec_id = 0u;
-    codec.family = matrix_traits<sparse::blocked_ell>::codec_family;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.family = matrix_traits<::cellerator::tensor::base::blocked_ell>::codec_family;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.scale_value_code = 0u;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     codec.flags = 0u;
@@ -342,7 +342,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     }
     if (!create_dataset_blocked_ell_h5(temp_path.c_str(), &layout, &dataset_view, &provenance_view)) goto done;
 
-    part_formats.assign(compact_part_ptrs.size(), matrix_traits<sparse::blocked_ell>::bucketed_execution_format);
+    part_formats.assign(compact_part_ptrs.size(), matrix_traits<::cellerator::tensor::base::blocked_ell>::bucketed_execution_format);
     part_block_sizes.assign(compact_part_ptrs.size(), 0u);
     part_bucket_counts.assign(compact_part_ptrs.size(), 1u);
     part_fill_ratios.assign(compact_part_ptrs.size(), 0.0f);
@@ -352,7 +352,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     for (std::size_t part_id = 0u; part_id < compact_part_ptrs.size(); ++part_id) {
         part_block_sizes[part_id] = compact_part_ptrs[part_id] != nullptr ? compact_part_ptrs[part_id]->block_size : 0u;
         part_blocked_ell_bytes[part_id] = compact_part_ptrs[part_id] != nullptr
-            ? (std::uint64_t) packed_bytes((const sparse::blocked_ell *) 0,
+            ? (std::uint64_t) packed_bytes((const ::cellerator::tensor::base::blocked_ell *) 0,
                                            compact_part_ptrs[part_id]->rows,
                                            compact_part_ptrs[part_id]->cols,
                                            compact_part_ptrs[part_id]->nnz,
@@ -361,7 +361,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
             : 0u;
     }
 
-    shard_formats.assign(compact_shard_part_begin.size(), matrix_traits<sparse::blocked_ell>::bucketed_execution_format);
+    shard_formats.assign(compact_shard_part_begin.size(), matrix_traits<::cellerator::tensor::base::blocked_ell>::bucketed_execution_format);
     shard_block_sizes.assign(compact_shard_part_begin.size(), 0u);
     shard_bucketed_partition_counts.assign(compact_shard_part_begin.size(), 0u);
     shard_bucketed_segment_counts.assign(compact_shard_part_begin.size(), 0u);
@@ -434,7 +434,7 @@ int finalize_preprocessed_blocked_ell_dataset_h5_to_output(const char *source_fi
     execution_view.shard_preferred_pair_ids = shard_pair_ids.empty() ? nullptr : shard_pair_ids.data();
     execution_view.shard_owner_node_ids = shard_owner_node_ids.empty() ? nullptr : shard_owner_node_ids.data();
     execution_view.shard_owner_rank_ids = shard_owner_rank_ids.empty() ? nullptr : shard_owner_rank_ids.data();
-    execution_view.preferred_base_format = matrix_traits<sparse::blocked_ell>::bucketed_execution_format;
+    execution_view.preferred_base_format = matrix_traits<::cellerator::tensor::base::blocked_ell>::bucketed_execution_format;
     if (!append_dataset_execution_h5(temp_path.c_str(), &execution_view)) goto done;
     if (!append_dataset_runtime_service_h5(temp_path.c_str(), &runtime_service)) goto done;
     if (embedded_metadata != nullptr && !append_dataset_embedded_metadata_h5(temp_path.c_str(), embedded_metadata)) goto done;
@@ -517,7 +517,7 @@ done:
         std::error_code ec;
         fs::remove(temp_path, ec);
     }
-    for (std::size_t i = 0; i < filtered_parts.size(); ++i) sparse::clear(&filtered_parts[i]);
+    for (std::size_t i = 0; i < filtered_parts.size(); ++i) clear(&filtered_parts[i]);
     clear(&storage);
     clear(&matrix);
     if (matrix_group_h5 >= 0) H5Gclose(matrix_group_h5);
@@ -541,7 +541,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
                                                           std::uint64_t *cols_out,
                                                           std::uint64_t *nnz_out) {
     namespace fs = std::filesystem;
-    sharded<sparse::sliced_ell> matrix;
+    sharded<::cellerator::tensor::base::sliced_ell> matrix;
     shard_storage storage;
     hid_t file = (hid_t) -1, datasets = (hid_t) -1, provenance = (hid_t) -1, matrix_group_h5 = (hid_t) -1;
     owned_text_column dataset_ids, matrix_paths, feature_paths, barcode_paths, metadata_paths;
@@ -564,7 +564,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
     std::vector<std::uint32_t> filtered_dataset_feature_to_global;
     std::vector<std::uint32_t> partition_dataset_ids;
     std::vector<std::uint32_t> col_remap;
-    std::vector<sparse::sliced_ell> filtered_parts;
+    std::vector<::cellerator::tensor::base::sliced_ell> filtered_parts;
     std::vector<bucketed_sliced_ell_partition> filtered_bucketed_parts;
     std::vector<bucketed_sliced_ell_partition *> filtered_part_ptrs, compact_part_ptrs;
     std::vector<std::uint64_t> part_rows, part_nnz, part_aux, part_row_offsets;
@@ -745,7 +745,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
     part_row_offsets.assign((std::size_t) matrix.num_partitions + 1u, 0u);
     part_dataset_ids.assign((std::size_t) matrix.num_partitions, 0u);
     part_codec_ids.assign((std::size_t) matrix.num_partitions, 0u);
-    part_formats.assign((std::size_t) matrix.num_partitions, matrix_traits<sparse::sliced_ell>::bucketed_execution_format);
+    part_formats.assign((std::size_t) matrix.num_partitions, matrix_traits<::cellerator::tensor::base::sliced_ell>::bucketed_execution_format);
     part_block_sizes.assign((std::size_t) matrix.num_partitions, 0u);
     part_bucket_counts.assign((std::size_t) matrix.num_partitions, 0u);
     part_fill_ratios.assign((std::size_t) matrix.num_partitions, 0.0f);
@@ -787,8 +787,8 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
             filtered_part_ptrs[(std::size_t) part_id] = &filtered_bucketed_parts[(std::size_t) part_id];
             part_aux[(std::size_t) part_id] = partition_aux(&filtered_parts[(std::size_t) part_id]);
             part_slice_counts[(std::size_t) part_id] = filtered_parts[(std::size_t) part_id].slice_count;
-            part_slice_rows[(std::size_t) part_id] = sparse::uniform_slice_rows(&filtered_parts[(std::size_t) part_id]);
-            part_sliced_bytes[(std::size_t) part_id] = (std::uint64_t) sparse::bytes(&filtered_parts[(std::size_t) part_id]);
+            part_slice_rows[(std::size_t) part_id] = uniform_slice_rows(&filtered_parts[(std::size_t) part_id]);
+            part_sliced_bytes[(std::size_t) part_id] = (std::uint64_t) bytes(&filtered_parts[(std::size_t) part_id]);
             part_bucketed_sliced_bytes[(std::size_t) part_id] = bucketed_bytes;
             part_execution_bytes[(std::size_t) part_id] = bucketed_bytes;
             part_bucket_counts[(std::size_t) part_id] = filtered_bucketed_parts[(std::size_t) part_id].segment_count;
@@ -862,8 +862,8 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
     provenance_view.dataset_feature_to_global = filtered_dataset_feature_to_global.empty() ? nullptr : filtered_dataset_feature_to_global.data();
 
     codec.codec_id = 0u;
-    codec.family = matrix_traits<sparse::sliced_ell>::codec_family;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.family = matrix_traits<::cellerator::tensor::base::sliced_ell>::codec_family;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.scale_value_code = 0u;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     codec.flags = 0u;
@@ -893,7 +893,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
     if (!create_dataset_sliced_ell_h5(temp_path.c_str(), &layout, &dataset_view, &provenance_view)) goto done;
 
     {
-    std::vector<std::uint32_t> compact_part_formats(compact_part_ptrs.size(), matrix_traits<sparse::sliced_ell>::bucketed_execution_format);
+    std::vector<std::uint32_t> compact_part_formats(compact_part_ptrs.size(), matrix_traits<::cellerator::tensor::base::sliced_ell>::bucketed_execution_format);
     std::vector<std::uint32_t> compact_part_block_sizes(compact_part_ptrs.size(), 0u);
     std::vector<std::uint32_t> compact_part_bucket_counts(compact_part_ptrs.size(), 0u);
     std::vector<float> compact_part_fill_ratios(compact_part_ptrs.size(), 0.0f);
@@ -916,7 +916,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
         ++compact_part_id;
     }
 
-    std::vector<std::uint32_t> compact_shard_formats(compact_shard_part_begin.size(), matrix_traits<sparse::sliced_ell>::bucketed_execution_format);
+    std::vector<std::uint32_t> compact_shard_formats(compact_shard_part_begin.size(), matrix_traits<::cellerator::tensor::base::sliced_ell>::bucketed_execution_format);
     std::vector<std::uint32_t> compact_shard_block_sizes(compact_shard_part_begin.size(), 0u);
     std::vector<std::uint32_t> compact_shard_bucketed_partition_counts(compact_shard_part_begin.size(), 0u);
     std::vector<std::uint32_t> compact_shard_bucketed_segment_counts(compact_shard_part_begin.size(), 0u);
@@ -983,7 +983,7 @@ int finalize_preprocessed_sliced_ell_dataset_h5_to_output(const char *source_fil
     execution_view.shard_preferred_pair_ids = compact_shard_pair_ids.empty() ? nullptr : compact_shard_pair_ids.data();
     execution_view.shard_owner_node_ids = compact_shard_owner_node_ids.empty() ? nullptr : compact_shard_owner_node_ids.data();
     execution_view.shard_owner_rank_ids = compact_shard_owner_rank_ids.empty() ? nullptr : compact_shard_owner_rank_ids.data();
-    execution_view.preferred_base_format = matrix_traits<sparse::sliced_ell>::bucketed_execution_format;
+    execution_view.preferred_base_format = matrix_traits<::cellerator::tensor::base::sliced_ell>::bucketed_execution_format;
     if (!append_dataset_execution_h5(temp_path.c_str(), &execution_view)) goto done;
     if (!append_dataset_runtime_service_h5(temp_path.c_str(), &runtime_service)) goto done;
     if (embedded_metadata != nullptr && !append_dataset_embedded_metadata_h5(temp_path.c_str(), embedded_metadata)) goto done;
@@ -1068,7 +1068,7 @@ done:
         fs::remove(temp_path, ec);
     }
     for (std::size_t i = 0; i < filtered_bucketed_parts.size(); ++i) clear(&filtered_bucketed_parts[i]);
-    for (std::size_t i = 0; i < filtered_parts.size(); ++i) sparse::clear(&filtered_parts[i]);
+    for (std::size_t i = 0; i < filtered_parts.size(); ++i) clear(&filtered_parts[i]);
     clear(&storage);
     clear(&matrix);
     if (matrix_group_h5 >= 0) H5Gclose(matrix_group_h5);
@@ -1103,7 +1103,7 @@ int finalize_preprocessed_dataset_h5_to_output(const char *source_filename,
     H5Fclose(file);
     file = (hid_t) -1;
 
-    if (std::strcmp(matrix_format, matrix_traits<sparse::sliced_ell>::matrix_format_name()) == 0) {
+    if (std::strcmp(matrix_format, matrix_traits<::cellerator::tensor::base::sliced_ell>::matrix_format_name()) == 0) {
         ok = finalize_preprocessed_sliced_ell_dataset_h5_to_output(source_filename,
                                                                    output_filename,
                                                                    cell_keep,
@@ -1117,7 +1117,7 @@ int finalize_preprocessed_dataset_h5_to_output(const char *source_filename,
                                                                    rows_out,
                                                                    cols_out,
                                                                    nnz_out);
-    } else if (std::strcmp(matrix_format, matrix_traits<sparse::blocked_ell>::matrix_format_name()) == 0) {
+    } else if (std::strcmp(matrix_format, matrix_traits<::cellerator::tensor::base::blocked_ell>::matrix_format_name()) == 0) {
         ok = finalize_preprocessed_blocked_ell_dataset_h5_to_output(source_filename,
                                                                     output_filename,
                                                                     cell_keep,

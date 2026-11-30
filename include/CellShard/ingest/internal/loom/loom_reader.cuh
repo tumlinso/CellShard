@@ -1,8 +1,9 @@
 #pragma once
 
 #include "../common/barcode_table.cuh"
+#include <Cellerator/common/real/fp16.cuh>
 #include "../common/feature_table.cuh"
-#include "../h5ad/h5ad_reader.cuh"
+#include "../common/hdf5.hh"
 #include "../mtx/mtx_reader.cuh"
 
 #include <CellShard/formats/triplet.cuh>
@@ -27,7 +28,6 @@ using ::cellshard::clear;
 using ::cellshard::find_offset_span;
 using ::cellshard::init;
 using ::cellshard::sharded;
-namespace sparse = ::cellshard::sparse;
 
 struct matrix_info {
     bool available = false;
@@ -43,7 +43,7 @@ inline void set_error(std::string *error, const char *message) {
 }
 
 inline bool build_matrix_path(const char *matrix_source, std::string *matrix_path, std::string *error) {
-    const std::string source = h5ad::trim_copy(matrix_source != nullptr ? matrix_source : "");
+    const std::string source = hdf5::trim_copy(matrix_source != nullptr ? matrix_source : "");
     if (matrix_path == nullptr) return false;
     if (source.empty() || source == "matrix") {
         *matrix_path = "/matrix";
@@ -304,7 +304,7 @@ inline bool read_text_attr(hid_t group,
                            const char *name,
                            unsigned long expected_rows,
                            common::text_column *out) {
-    if (!h5ad::read_dataset_string_column(group, name, out)) return false;
+    if (!hdf5::read_dataset_string_column(group, name, out)) return false;
     return out->count == expected_rows;
 }
 
@@ -323,7 +323,7 @@ inline bool select_first_text_attr(hid_t group,
                                    unsigned long expected_rows,
                                    common::text_column *out) {
     std::vector<std::string> names;
-    if (!h5ad::list_child_names(group, &names)) return false;
+    if (!hdf5::list_child_names(group, &names)) return false;
     for (const std::string &name : names) {
         if (read_text_attr(group, name.c_str(), expected_rows, out)) return true;
     }
@@ -438,7 +438,7 @@ inline bool load_part_window_coo(const char *path,
                                  unsigned long num_parts,
                                  unsigned long part_begin,
                                  unsigned long part_end,
-                                 sharded<sparse::coo> *out,
+                                 sharded<::cellshard::triplet> *out,
                                  std::string *error) {
     hid_t file = (hid_t) -1;
     hid_t dset = (hid_t) -1;
@@ -495,12 +495,12 @@ inline bool load_part_window_coo(const char *path,
                         const unsigned long local_part = global_part - part_begin;
                         if (global_part < part_begin || global_part >= part_end || local_part >= out->num_partitions) goto done;
                         {
-                            sparse::coo *part = out->parts[local_part];
+                            ::cellshard::triplet *part = out->parts[local_part];
                             const unsigned long idx = write_ptr[(std::size_t) local_part]++;
                             if (idx >= part->nnz) goto done;
                             part->rowIdx[idx] = (::cellshard::types::idx_t) (global_row - row_offsets[global_part]);
                             part->colIdx[idx] = (::cellshard::types::idx_t) (feature_begin + f);
-                            part->val[idx] = __float2half((float) value);
+                            part->val[idx] = ::cellerator::real::store_f16_storage((float) value);
                         }
                     }
                 }

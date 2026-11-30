@@ -1,8 +1,8 @@
 #pragma once
 
-inline int choose_bucket_count_for_blocked_part_host_exact(const sparse::blocked_ell *part,
+inline int choose_bucket_count_for_blocked_part_host_exact(const ::cellerator::tensor::base::blocked_ell *part,
                                                            std::uint32_t *bucket_count_out) {
-    const std::uint32_t row_blocks = part != nullptr ? sparse::row_block_count(part) : 0u;
+    const std::uint32_t row_blocks = part != nullptr ? row_block_count(part) : 0u;
     const std::uint32_t max_buckets = std::min<std::uint32_t>(8u, std::max<std::uint32_t>(1u, row_blocks));
     bucketed_blocked_ell_partition trial;
     std::uint32_t best_buckets = 1u;
@@ -28,35 +28,35 @@ inline int choose_bucket_count_for_blocked_part_host_exact(const sparse::blocked
     return 1;
 }
 
-inline int build_filtered_blocked_ell_part_from_sliced(const sparse::sliced_ell *src,
+inline int build_filtered_blocked_ell_part_from_sliced(const ::cellerator::tensor::base::sliced_ell *src,
                                                        const std::uint8_t *keep_rows,
                                                        std::uint64_t global_row_begin,
                                                        const std::uint32_t *col_remap,
                                                        std::uint32_t out_cols,
-                                                       sparse::blocked_ell *dst,
+                                                       ::cellerator::tensor::base::blocked_ell *dst,
                                                        std::uint32_t *rows_out,
                                                        std::uint32_t *nnz_out) {
-    sparse::coo coo;
+    ::cellshard::triplet coo;
     std::uint32_t live_rows = 0u;
     std::uint32_t live_nnz = 0u;
 
     if (src == nullptr || dst == nullptr || rows_out == nullptr || nnz_out == nullptr) return 0;
     *rows_out = 0u;
     *nnz_out = 0u;
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(dst);
+    init(dst);
 
     for (std::uint32_t row = 0u; row < src->rows; ++row) {
         const std::uint64_t global_row = global_row_begin + row;
-        const std::uint32_t slice = sparse::find_slice(src, row);
+        const std::uint32_t slice = find_slice(src, row);
         const std::uint32_t row_begin = slice < src->slice_count ? src->slice_row_offsets[slice] : 0u;
         const std::uint32_t width = slice < src->slice_count ? src->slice_widths[slice] : 0u;
-        const std::size_t row_base = sparse::slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
+        const std::size_t row_base = slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
         if (keep_rows == nullptr || keep_rows[global_row] == 0u) continue;
         ++live_rows;
         for (std::uint32_t slot = 0u; slot < width; ++slot) {
             const std::uint32_t col = src->col_idx[row_base + slot];
-            if (col == sparse::sliced_ell_invalid_col || col >= src->cols) continue;
+            if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= src->cols) continue;
             if (col_remap[col] == std::numeric_limits<std::uint32_t>::max()) continue;
             ++live_nnz;
         }
@@ -66,28 +66,28 @@ inline int build_filtered_blocked_ell_part_from_sliced(const sparse::sliced_ell 
     *nnz_out = live_nnz;
     if (live_rows == 0u) return 1;
     if (live_nnz == 0u || out_cols == 0u) {
-        sparse::init(dst, live_rows, out_cols, 0u, 8u, 0u);
-        return sparse::allocate(dst);
+        init(dst, live_rows, out_cols, 0u, 8u, 0u);
+        return allocate(dst);
     }
 
-    sparse::init(&coo, live_rows, out_cols, live_nnz);
-    if (!sparse::allocate(&coo)) return 0;
+    init(&coo, live_rows, out_cols, live_nnz);
+    if (!allocate(&coo)) return 0;
 
     {
         std::uint32_t out_row = 0u;
         std::uint32_t emitted = 0u;
         for (std::uint32_t row = 0u; row < src->rows; ++row) {
             const std::uint64_t global_row = global_row_begin + row;
-            const std::uint32_t slice = sparse::find_slice(src, row);
+            const std::uint32_t slice = find_slice(src, row);
             const std::uint32_t row_begin = slice < src->slice_count ? src->slice_row_offsets[slice] : 0u;
             const std::uint32_t width = slice < src->slice_count ? src->slice_widths[slice] : 0u;
-            const std::size_t row_base = sparse::slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
+            const std::size_t row_base = slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
             if (keep_rows == nullptr || keep_rows[global_row] == 0u) continue;
             for (std::uint32_t slot = 0u; slot < width; ++slot) {
                 const std::uint32_t col = src->col_idx[row_base + slot];
                 const std::uint32_t mapped =
                     col < src->cols && col_remap != nullptr ? col_remap[col] : std::numeric_limits<std::uint32_t>::max();
-                if (col == sparse::sliced_ell_invalid_col || col >= src->cols || mapped == std::numeric_limits<std::uint32_t>::max()) continue;
+                if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= src->cols || mapped == std::numeric_limits<std::uint32_t>::max()) continue;
                 coo.rowIdx[emitted] = out_row;
                 coo.colIdx[emitted] = mapped;
                 coo.val[emitted] = src->val[row_base + slot];
@@ -104,33 +104,33 @@ inline int build_filtered_blocked_ell_part_from_sliced(const sparse::sliced_ell 
                                             blocked_ell_block_size_candidate_count,
                                             dst,
                                             nullptr)) {
-        sparse::clear(&coo);
+        clear(&coo);
         return 0;
     }
-    sparse::clear(&coo);
+    clear(&coo);
     return 1;
 }
 
-inline int build_filtered_blocked_ell_part_from_blocked(const sparse::blocked_ell *src,
+inline int build_filtered_blocked_ell_part_from_blocked(const ::cellerator::tensor::base::blocked_ell *src,
                                                         const std::uint8_t *keep_rows,
                                                         std::uint64_t global_row_begin,
                                                         const std::uint32_t *col_remap,
                                                         std::uint32_t out_cols,
-                                                        sparse::blocked_ell *dst,
+                                                        ::cellerator::tensor::base::blocked_ell *dst,
                                                         std::uint32_t *rows_out,
                                                         std::uint32_t *nnz_out) {
-    sparse::coo canonical;
-    sparse::coo filtered;
+    ::cellshard::triplet canonical;
+    ::cellshard::triplet filtered;
     std::uint32_t live_rows = 0u;
     std::uint32_t live_nnz = 0u;
 
     if (src == nullptr || dst == nullptr || rows_out == nullptr || nnz_out == nullptr) return 0;
     *rows_out = 0u;
     *nnz_out = 0u;
-    sparse::clear(dst);
-    sparse::init(dst);
-    sparse::init(&canonical);
-    sparse::init(&filtered);
+    clear(dst);
+    init(dst);
+    init(&canonical);
+    init(&filtered);
 
     if (!blocked_ell_to_canonical_coo(src, &canonical)) goto done;
     for (std::uint32_t row = 0u; row < src->rows; ++row) {
@@ -149,17 +149,17 @@ inline int build_filtered_blocked_ell_part_from_blocked(const sparse::blocked_el
     *rows_out = live_rows;
     *nnz_out = live_nnz;
     if (live_rows == 0u) {
-        sparse::clear(&canonical);
+        clear(&canonical);
         return 1;
     }
     if (live_nnz == 0u || out_cols == 0u) {
-        sparse::init(dst, live_rows, out_cols, 0u, src->block_size != 0u ? src->block_size : 8u, 0u);
-        sparse::clear(&canonical);
-        return sparse::allocate(dst);
+        init(dst, live_rows, out_cols, 0u, src->block_size != 0u ? src->block_size : 8u, 0u);
+        clear(&canonical);
+        return allocate(dst);
     }
 
-    sparse::init(&filtered, live_rows, out_cols, live_nnz);
-    if (!sparse::allocate(&filtered)) goto done;
+    init(&filtered, live_rows, out_cols, live_nnz);
+    if (!allocate(&filtered)) goto done;
 
     {
         std::vector<std::uint32_t> row_remap((std::size_t) src->rows, std::numeric_limits<std::uint32_t>::max());
@@ -194,24 +194,24 @@ inline int build_filtered_blocked_ell_part_from_blocked(const sparse::blocked_el
                                             nullptr)) {
         goto done;
     }
-    sparse::clear(&filtered);
-    sparse::clear(&canonical);
+    clear(&filtered);
+    clear(&canonical);
     return 1;
 
 done:
-    sparse::clear(&filtered);
-    sparse::clear(&canonical);
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(&filtered);
+    clear(&canonical);
+    clear(dst);
+    init(dst);
     return 0;
 }
 
-inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *src,
+inline int build_filtered_sliced_ell_part_from_sliced(const ::cellerator::tensor::base::sliced_ell *src,
                                                       const std::uint8_t *keep_rows,
                                                       std::uint64_t global_row_begin,
                                                       const std::uint32_t *col_remap,
                                                       std::uint32_t out_cols,
-                                                      sparse::sliced_ell *dst,
+                                                      ::cellerator::tensor::base::sliced_ell *dst,
                                                       std::uint32_t *rows_out,
                                                       std::uint32_t *nnz_out) {
     std::vector<std::uint32_t> row_widths;
@@ -224,21 +224,21 @@ inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *
     if (src == nullptr || dst == nullptr || rows_out == nullptr || nnz_out == nullptr) return 0;
     *rows_out = 0u;
     *nnz_out = 0u;
-    sparse::clear(dst);
-    sparse::init(dst);
+    clear(dst);
+    init(dst);
 
     row_widths.reserve((std::size_t) src->rows);
     for (std::uint32_t row = 0u; row < src->rows; ++row) {
         const std::uint64_t global_row = global_row_begin + row;
-        const std::uint32_t slice = sparse::find_slice(src, row);
+        const std::uint32_t slice = find_slice(src, row);
         const std::uint32_t row_begin = slice < src->slice_count ? src->slice_row_offsets[slice] : 0u;
         const std::uint32_t width = slice < src->slice_count ? src->slice_widths[slice] : 0u;
-        const std::size_t row_base = sparse::slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
+        const std::size_t row_base = slice_slot_base(src, slice) + (std::size_t) (row - row_begin) * (std::size_t) width;
         std::uint32_t filtered_row_nnz = 0u;
         if (keep_rows == nullptr || keep_rows[global_row] == 0u) continue;
         for (std::uint32_t slot = 0u; slot < width; ++slot) {
             const std::uint32_t col = src->col_idx[row_base + slot];
-            if (col == sparse::sliced_ell_invalid_col || col >= src->cols) continue;
+            if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= src->cols) continue;
             if (col_remap == nullptr || col_remap[col] == std::numeric_limits<std::uint32_t>::max()) continue;
             ++filtered_row_nnz;
         }
@@ -251,7 +251,7 @@ inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *
     *nnz_out = live_nnz;
     if (live_rows == 0u) return 1;
 
-    slice_rows = sparse::uniform_slice_rows(src);
+    slice_rows = uniform_slice_rows(src);
     if (slice_rows == 0u) {
         if (src->slice_count != 0u && src->slice_row_offsets != nullptr) {
             for (std::uint32_t slice = 0u; slice < src->slice_count; ++slice) {
@@ -270,10 +270,10 @@ inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *
         slice_row_offsets.push_back(row_end);
     }
 
-    sparse::init(dst, live_rows, out_cols, live_nnz);
-    if (!sparse::allocate(dst, (std::uint32_t) slice_widths.size(), slice_row_offsets.data(), slice_widths.data())) {
-        sparse::clear(dst);
-        sparse::init(dst);
+    init(dst, live_rows, out_cols, live_nnz);
+    if (!allocate(dst, (std::uint32_t) slice_widths.size(), slice_row_offsets.data(), slice_widths.data())) {
+        clear(dst);
+        init(dst);
         return 0;
     }
 
@@ -281,30 +281,30 @@ inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *
         std::uint32_t out_row = 0u;
         for (std::uint32_t row = 0u; row < src->rows; ++row) {
             const std::uint64_t global_row = global_row_begin + row;
-            const std::uint32_t src_slice = sparse::find_slice(src, row);
+            const std::uint32_t src_slice = find_slice(src, row);
             const std::uint32_t src_row_begin = src_slice < src->slice_count ? src->slice_row_offsets[src_slice] : 0u;
             const std::uint32_t src_width = src_slice < src->slice_count ? src->slice_widths[src_slice] : 0u;
             const std::size_t src_row_base =
-                sparse::slice_slot_base(src, src_slice) + (std::size_t) (row - src_row_begin) * (std::size_t) src_width;
+                slice_slot_base(src, src_slice) + (std::size_t) (row - src_row_begin) * (std::size_t) src_width;
             std::uint32_t emitted = 0u;
             if (keep_rows == nullptr || keep_rows[global_row] == 0u) continue;
             if (out_row >= live_rows) break;
             {
-                const std::uint32_t dst_slice = sparse::find_slice(dst, out_row);
+                const std::uint32_t dst_slice = find_slice(dst, out_row);
                 const std::uint32_t dst_row_begin =
                     dst_slice < dst->slice_count ? dst->slice_row_offsets[dst_slice] : 0u;
                 const std::uint32_t dst_width =
                     dst_slice < dst->slice_count ? dst->slice_widths[dst_slice] : 0u;
                 const std::size_t dst_row_base =
-                    sparse::slice_slot_base(dst, dst_slice) + (std::size_t) (out_row - dst_row_begin) * (std::size_t) dst_width;
+                    slice_slot_base(dst, dst_slice) + (std::size_t) (out_row - dst_row_begin) * (std::size_t) dst_width;
                 for (std::uint32_t slot = 0u; slot < src_width; ++slot) {
                     const std::uint32_t col = src->col_idx[src_row_base + slot];
                     const std::uint32_t mapped =
                         (col_remap != nullptr && col < src->cols) ? col_remap[col] : std::numeric_limits<std::uint32_t>::max();
-                    if (col == sparse::sliced_ell_invalid_col || col >= src->cols || mapped == std::numeric_limits<std::uint32_t>::max()) continue;
+                    if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= src->cols || mapped == std::numeric_limits<std::uint32_t>::max()) continue;
                     if (emitted >= dst_width) {
-                        sparse::clear(dst);
-                        sparse::init(dst);
+                        clear(dst);
+                        init(dst);
                         return 0;
                     }
                     dst->col_idx[dst_row_base + emitted] = mapped;
@@ -319,17 +319,17 @@ inline int build_filtered_sliced_ell_part_from_sliced(const sparse::sliced_ell *
 }
 
 inline std::size_t blocked_ell_part_block_index_count(std::uint64_t rows, std::uint64_t aux) {
-    const types::u32 block_size = sparse::unpack_blocked_ell_block_size((unsigned long) aux);
-    const std::uint64_t ell_width = sparse::unpack_blocked_ell_ell_width((unsigned long) aux);
+    const types::u32 block_size = ::cellerator::tensor::base::unpack_blocked_ell_block_size((unsigned long) aux);
+    const std::uint64_t ell_width = ::cellerator::tensor::base::unpack_blocked_ell_ell_width((unsigned long) aux);
     return block_size == 0u ? 0u : ((rows + block_size - 1u) / block_size) * ell_width;
 }
 
 inline std::size_t blocked_ell_part_value_count(std::uint64_t rows, std::uint64_t aux) {
-    return (std::size_t) rows * (std::size_t) sparse::unpack_blocked_ell_cols((unsigned long) aux);
+    return (std::size_t) rows * (std::size_t) ::cellerator::tensor::base::unpack_blocked_ell_cols((unsigned long) aux);
 }
 
 inline std::size_t sliced_ell_part_total_slots(std::uint64_t aux) {
-    return (std::size_t) sparse::unpack_sliced_ell_total_slots((unsigned long) aux);
+    return (std::size_t) ::cellerator::tensor::base::unpack_sliced_ell_total_slots((unsigned long) aux);
 }
 
 inline std::uint64_t local_dim_limit() {
@@ -877,7 +877,7 @@ inline std::uint64_t estimate_cspack_bytes(const dataset_h5_state *state, unsign
         if (state->partition_execution_bytes != 0 && state->partition_execution_bytes[i] != 0u) {
             bytes += state->partition_execution_bytes[i];
         } else if (state->matrix_family == dataset_matrix_family_dense) {
-            bytes += (std::uint64_t) packed_bytes((const dense *) 0,
+            bytes += (std::uint64_t) packed_bytes((const ::cellshard::dense *) 0,
                                                   (types::dim_t) state->partition_rows[i],
                                                   (types::dim_t) state->cols,
                                                   (types::nnz_t) state->partition_nnz[i],

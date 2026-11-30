@@ -1,4 +1,5 @@
 #include <CellShard/CellShard.hh>
+#include <Cellerator/common/real/fp16.cuh>
 #include <CellShard/io/cshard.hh>
 
 #include <cmath>
@@ -75,29 +76,29 @@ csc::table_view make_table(std::uint64_t rows, const char *prefix) {
     return table;
 }
 
-void fill_blocked_ell_part(cs::sparse::blocked_ell *part) {
-    cs::sparse::init(part, 2u, 4u, 4u, 2u, 4u);
-    require(cs::sparse::allocate(part) != 0, "blocked-ELL allocate failed");
+void fill_blocked_ell_part(::cellerator::tensor::base::blocked_ell *part) {
+    init(part, 2u, 4u, 4u, 2u, 4u);
+    require(allocate(part) != 0, "blocked-ELL allocate failed");
     part->blockColIdx[0] = 0u;
     part->blockColIdx[1] = 1u;
-    part->val[0] = __float2half(1.0f);
-    part->val[1] = __float2half(0.0f);
-    part->val[2] = __float2half(2.0f);
-    part->val[3] = __float2half(0.0f);
-    part->val[4] = __float2half(0.0f);
-    part->val[5] = __float2half(3.0f);
-    part->val[6] = __float2half(0.0f);
-    part->val[7] = __float2half(4.0f);
+    part->val[0] = ::cellerator::real::store_f16_storage(1.0f);
+    part->val[1] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[2] = ::cellerator::real::store_f16_storage(2.0f);
+    part->val[3] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[4] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[5] = ::cellerator::real::store_f16_storage(3.0f);
+    part->val[6] = ::cellerator::real::store_f16_storage(0.0f);
+    part->val[7] = ::cellerator::real::store_f16_storage(4.0f);
 }
 
 std::string write_small_blocked_csh5() {
     const std::string path = temp_path(".csh5");
-    cs::sparse::blocked_ell part;
+    ::cellerator::tensor::base::blocked_ell part;
     cs::bucketed_blocked_ell_partition bucketed_part;
     cs::bucketed_blocked_ell_shard optimized_shard;
-    cs::sparse::init(&part);
-    cs::init(&bucketed_part);
-    cs::init(&optimized_shard);
+    init(&part);
+    init(&bucketed_part);
+    init(&optimized_shard);
 
     const owned_text_column dataset_ids = make_text_column({"dataset0"});
     const owned_text_column matrix_paths = make_text_column({"matrix.mtx"});
@@ -150,7 +151,7 @@ std::string write_small_blocked_csh5() {
 
     const std::uint64_t partition_rows[] = {2u};
     const std::uint64_t partition_nnz[] = {4u};
-    const std::uint64_t partition_aux[] = {(std::uint64_t) cs::sparse::pack_blocked_ell_aux(2u, 2ul)};
+    const std::uint64_t partition_aux[] = {(std::uint64_t) ::cellerator::tensor::base::pack_blocked_ell_aux(2u, 2ul)};
     const std::uint32_t partition_axes[] = {0u};
     const std::uint64_t partition_row_offsets[] = {0u, 2u};
     const std::uint32_t partition_dataset_ids[] = {0u};
@@ -159,7 +160,7 @@ std::string write_small_blocked_csh5() {
     cs::dataset_codec_descriptor codec{};
     codec.codec_id = 0u;
     codec.family = cs::dataset_codec_family_blocked_ell;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     const cs::dataset_layout_view layout{
         2u,
@@ -213,8 +214,8 @@ std::string write_small_blocked_csh5() {
     }
     require(cs::append_bucketed_blocked_ell_shard_h5(path.c_str(), 0ul, &optimized_shard) != 0,
             "append optimized blocked shard failed");
-    cs::clear(&optimized_shard);
-    cs::sparse::clear(&part);
+    clear(&optimized_shard);
+    clear(&part);
     return path;
 }
 

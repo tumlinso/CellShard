@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../bucket/routes/compressed_major_nnz.cuh"
+#include <Cellerator/common/real/fp16.cuh>
 #include "../sharded/sharded_device.cuh"
 
 #include <cstdio>
@@ -28,7 +29,7 @@ static inline std::size_t align_up_bytes_(std::size_t value, std::size_t alignme
 namespace kernels {
 
 __global__ static void count_filtered_blocked_ell_row_nnz(
-    const device::blocked_ell_view src,
+    const ::cellerator::tensor::base::device::BlockedEllView src,
     const unsigned int output_rows,
     const unsigned int output_cols,
     const unsigned char * __restrict__ keep_rows,
@@ -37,8 +38,8 @@ __global__ static void count_filtered_blocked_ell_row_nnz(
     const unsigned int * __restrict__ col_remap,
     unsigned int * __restrict__ row_ptr_shifted
 ) {
-    const unsigned int tid = (unsigned int) ::cellshard::ptx::global_tid_1d();
-    const unsigned int stride = (unsigned int) ::cellshard::ptx::global_stride_1d();
+    const unsigned int tid = (unsigned int) ::cellshard::cuda_index::global_tid_1d();
+    const unsigned int stride = (unsigned int) ::cellshard::cuda_index::global_stride_1d();
     const unsigned int block_size = src.block_size;
     const unsigned int ell_width_blocks = block_size != 0u ? src.ell_cols / block_size : 0u;
     unsigned int row = tid;
@@ -54,12 +55,12 @@ __global__ static void count_filtered_blocked_ell_row_nnz(
                     const unsigned int lane = block_size != 0u ? ell_col % block_size : 0u;
                     const unsigned int block_col = ell_width_blocks != 0u
                         ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                        : sparse::blocked_ell_invalid_col;
-                    const unsigned int col = block_col != sparse::blocked_ell_invalid_col
+                        : ::cellerator::tensor::base::blocked_ell_invalid_col;
+                    const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
                         ? block_col * block_size + lane
                         : src.cols;
-                    const __half value = src.val[(unsigned long) row * src.ell_cols + ell_col];
-                    if (col >= src.cols || __half2float(value) == 0.0f) continue;
+                    const ::cellerator::real::f16_t value = src.val[(unsigned long) row * src.ell_cols + ell_col];
+                    if (col >= src.cols || ::cellerator::real::load_f16_storage(value) == 0.0f) continue;
                     if (keep_cols != 0 && keep_cols[col] == 0u) continue;
                     if (col_remap != 0) {
                         if (col_remap[col] >= output_cols) continue;
@@ -76,7 +77,7 @@ __global__ static void count_filtered_blocked_ell_row_nnz(
 }
 
 __global__ static void emit_filtered_blocked_ell_compressed(
-    const device::blocked_ell_view src,
+    const ::cellerator::tensor::base::device::BlockedEllView src,
     const unsigned int output_rows,
     const unsigned int output_cols,
     const unsigned char * __restrict__ keep_rows,
@@ -85,10 +86,10 @@ __global__ static void emit_filtered_blocked_ell_compressed(
     const unsigned int * __restrict__ col_remap,
     const unsigned int * __restrict__ dst_row_ptr,
     unsigned int * __restrict__ dst_minor_idx,
-    __half * __restrict__ dst_val
+    ::cellerator::real::f16_t * __restrict__ dst_val
 ) {
-    const unsigned int tid = (unsigned int) ::cellshard::ptx::global_tid_1d();
-    const unsigned int stride = (unsigned int) ::cellshard::ptx::global_stride_1d();
+    const unsigned int tid = (unsigned int) ::cellshard::cuda_index::global_tid_1d();
+    const unsigned int stride = (unsigned int) ::cellshard::cuda_index::global_stride_1d();
     const unsigned int block_size = src.block_size;
     const unsigned int ell_width_blocks = block_size != 0u ? src.ell_cols / block_size : 0u;
     unsigned int row = tid;
@@ -104,13 +105,13 @@ __global__ static void emit_filtered_blocked_ell_compressed(
                     const unsigned int lane = block_size != 0u ? ell_col % block_size : 0u;
                     const unsigned int block_col = ell_width_blocks != 0u
                         ? src.blockColIdx[(unsigned long) row_block * ell_width_blocks + slot]
-                        : sparse::blocked_ell_invalid_col;
-                    const unsigned int col = block_col != sparse::blocked_ell_invalid_col
+                        : ::cellerator::tensor::base::blocked_ell_invalid_col;
+                    const unsigned int col = block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
                         ? block_col * block_size + lane
                         : src.cols;
-                    const __half value = src.val[(unsigned long) row * src.ell_cols + ell_col];
+                    const ::cellerator::real::f16_t value = src.val[(unsigned long) row * src.ell_cols + ell_col];
                     unsigned int out_col = 0u;
-                    if (col >= src.cols || __half2float(value) == 0.0f) continue;
+                    if (col >= src.cols || ::cellerator::real::load_f16_storage(value) == 0.0f) continue;
                     if (keep_cols != 0 && keep_cols[col] == 0u) continue;
                     out_col = col_remap != 0 ? col_remap[col] : col;
                     if (out_col >= output_cols) continue;
@@ -139,7 +140,7 @@ struct alignas(16) filtered_blocked_ell_stats {
 };
 
 struct alignas(16) filtered_blocked_ell_result {
-    device::compressed_view filtered;
+    ::cellshard::device::CompressedView filtered;
     bucket::compressed_major_bucket_result bucketed;
     filtered_blocked_ell_stats stats;
     int has_bucketed;
@@ -262,7 +263,7 @@ __host__ __forceinline__ int reserve(filtered_blocked_ell_workspace *ws,
 }
 
 __host__ __forceinline__ int filter_blocked_ell_to_compressed(
-    const device::blocked_ell_view *src,
+    const ::cellerator::tensor::base::device::BlockedEllView *src,
     types::dim_t output_rows,
     types::dim_t output_cols,
     const unsigned char *d_keep_rows,
@@ -286,9 +287,9 @@ __host__ __forceinline__ int filter_blocked_ell_to_compressed(
         local.filtered.rows = output_rows;
         local.filtered.cols = output_cols;
         local.filtered.nnz = 0u;
-        local.filtered.axis = sparse::compressed_by_row;
-        local.filtered.majorPtr = ws->d_filtered_major_ptr;
-        local.filtered.minorIdx = ws->d_filtered_minor_idx;
+        local.filtered.axis = ::cellshard::compressed_by_row;
+        local.filtered.major_ptr = ws->d_filtered_major_ptr;
+        local.filtered.minor_idx = ws->d_filtered_minor_idx;
         local.filtered.val = ws->d_filtered_val;
         local.stats.kept_rows = kept_rows;
         local.stats.output_rows = output_rows;
@@ -363,9 +364,9 @@ __host__ __forceinline__ int filter_blocked_ell_to_compressed(
     local.filtered.rows = output_rows;
     local.filtered.cols = output_cols;
     local.filtered.nnz = live_nnz;
-    local.filtered.axis = sparse::compressed_by_row;
-    local.filtered.majorPtr = ws->d_filtered_major_ptr;
-    local.filtered.minorIdx = ws->d_filtered_minor_idx;
+    local.filtered.axis = ::cellshard::compressed_by_row;
+    local.filtered.major_ptr = ws->d_filtered_major_ptr;
+    local.filtered.minor_idx = ws->d_filtered_minor_idx;
     local.filtered.val = ws->d_filtered_val;
     local.stats.kept_rows = kept_rows;
     local.stats.output_rows = output_rows;
@@ -382,7 +383,7 @@ __host__ __forceinline__ int filter_blocked_ell_to_compressed(
 }
 
 __host__ __forceinline__ int build_bucketed_filtered_blocked_ell_major_view(
-    const device::blocked_ell_view *src,
+    const ::cellerator::tensor::base::device::BlockedEllView *src,
     types::dim_t output_rows,
     types::dim_t output_cols,
     const unsigned char *d_keep_rows,

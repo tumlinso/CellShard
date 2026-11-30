@@ -1,4 +1,5 @@
 #include "../internal/common.hh"
+#include <Cellerator/common/real/fp16.cuh>
 
 #include "../../include/CellShard/io/pack/packfile.cuh"
 #include "../../include/CellShard/io/common/layout_policy.hh"
@@ -268,19 +269,19 @@ inline bool remap_feature_subset(const csr_matrix_export &src,
 }
 
 inline bool build_compressed_from_csr(const csr_matrix_export &csr,
-                                      sparse::compressed *out,
+                                      ::cellshard::compressed *out,
                                       std::string *error) {
     if (out == nullptr) {
         set_error(error, "compressed output is null");
         return false;
     }
-    sparse::clear(out);
-    sparse::init(out,
+    clear(out);
+    init(out,
                  (types::dim_t) csr.rows,
                  (types::dim_t) csr.cols,
                  (types::nnz_t) csr.data.size(),
-                 sparse::compressed_by_row);
-    if (!sparse::allocate(out)) {
+                 ::cellshard::compressed_by_row);
+    if (!allocate(out)) {
         set_error(error, "failed to allocate compressed subset matrix");
         return false;
     }
@@ -289,7 +290,7 @@ inline bool build_compressed_from_csr(const csr_matrix_export &csr,
     }
     for (std::size_t i = 0; i < csr.indices.size(); ++i) {
         out->minorIdx[i] = (types::idx_t) csr.indices[i];
-        out->val[i] = __float2half(csr.data[i]);
+        out->val[i] = ::cellerator::real::store_f16_storage(csr.data[i]);
     }
     return true;
 }
@@ -402,7 +403,7 @@ inline bool build_selected_feature_columns(const std::vector<annotation_column> 
     return true;
 }
 
-inline bool build_identity_bucketed_shard(const sparse::blocked_ell &part,
+inline bool build_identity_bucketed_shard(const ::cellerator::tensor::base::blocked_ell &part,
                                           std::uint32_t bucket_count,
                                           bucketed_blocked_ell_shard *out,
                                           std::string *error) {
@@ -468,8 +469,8 @@ bool load_dataset_as_csr_impl(const char *path,
     cellshard::sharded<Part> view;
     cellshard::shard_storage storage;
     unsigned long global_row = 0ul;
-    cellshard::init(&view);
-    cellshard::init(&storage);
+    init(&view);
+    init(&storage);
 
     const auto fail = [&](const std::string &message) {
         clear_loaded_view(&view, &storage);
@@ -520,8 +521,8 @@ bool load_dataset_rows_as_csr_impl(const char *path,
     cellshard::sharded<Part> view;
     cellshard::shard_storage storage;
     std::vector<unsigned long> fetched_partitions;
-    cellshard::init(&view);
-    cellshard::init(&storage);
+    init(&view);
+    init(&storage);
 
     const auto fail = [&](const std::string &message) {
         release_fetched_partitions(&view, fetched_partitions);
@@ -599,11 +600,11 @@ bool load_dataset_as_csr(const char *path, csr_matrix_export *out, std::string *
     if (!load_matrix_format(path, &matrix_format, error)) return false;
 
     if (matrix_format == "blocked_ell") {
-        return load_dataset_as_csr_impl<cellshard::sparse::blocked_ell, append_blocked_ell_row>(
+        return load_dataset_as_csr_impl<::cellerator::tensor::base::blocked_ell, append_blocked_ell_row>(
             path, "blocked-ELL", out, error);
     }
     if (matrix_format == "sliced_ell") {
-        return load_dataset_as_csr_impl<cellshard::sparse::sliced_ell, append_sliced_ell_row>(
+        return load_dataset_as_csr_impl<::cellerator::tensor::base::sliced_ell, append_sliced_ell_row>(
             path, "sliced-ELL", out, error);
     }
 
@@ -632,11 +633,11 @@ bool load_dataset_rows_as_csr(const char *path,
     if (!load_matrix_format(path, &matrix_format, error)) return false;
 
     if (matrix_format == "blocked_ell") {
-        return load_dataset_rows_as_csr_impl<cellshard::sparse::blocked_ell, append_blocked_ell_row>(
+        return load_dataset_rows_as_csr_impl<::cellerator::tensor::base::blocked_ell, append_blocked_ell_row>(
             path, "blocked-ELL", row_indices, row_count, out, error);
     }
     if (matrix_format == "sliced_ell") {
-        return load_dataset_rows_as_csr_impl<cellshard::sparse::sliced_ell, append_sliced_ell_row>(
+        return load_dataset_rows_as_csr_impl<::cellerator::tensor::base::sliced_ell, append_sliced_ell_row>(
             path, "sliced-ELL", row_indices, row_count, out, error);
     }
 
@@ -653,8 +654,8 @@ bool materialize_derived_dataset(const char *source_path,
     source_provenance_vectors source_provenance;
     csr_matrix_export row_subset;
     csr_matrix_export feature_subset;
-    sparse::compressed compressed;
-    sparse::blocked_ell blocked;
+    ::cellshard::compressed compressed;
+    ::cellerator::tensor::base::blocked_ell blocked;
     bucketed_blocked_ell_shard optimized_shard;
     std::vector<observation_metadata_column> observation_columns;
     std::vector<annotation_column> feature_columns;
@@ -737,8 +738,8 @@ bool materialize_derived_dataset(const char *source_path,
         set_error(error, "source dataset path is empty");
         return false;
     }
-    sparse::init(&compressed);
-    sparse::init(&blocked);
+    init(&compressed);
+    init(&blocked);
     init(&optimized_shard);
     *out = derived_materialization_result{};
     if (!request.materialize_dataset && !request.materialize_pack) {
@@ -769,7 +770,7 @@ bool materialize_derived_dataset(const char *source_path,
                                      error)
         || !remap_feature_subset(row_subset, request.feature_indices, &feature_subset, error)
         || !build_compressed_from_csr(feature_subset, &compressed, error)) {
-        sparse::clear(&compressed);
+        clear(&compressed);
         return false;
     }
 
@@ -778,15 +779,15 @@ bool materialize_derived_dataset(const char *source_path,
                                                                blocked_ell_block_size_candidate_count,
                                                                &tune)
         || !(::cellshard::convert::blocked_ell_from_compressed)(&compressed, tune.block_size, &blocked)) {
-        sparse::clear(&compressed);
-        sparse::clear(&blocked);
+        clear(&compressed);
+        clear(&blocked);
         set_error(error, "failed to rebuild derived blocked-ELL matrix");
         return false;
     }
-    sparse::clear(&compressed);
+    clear(&compressed);
 
     if (!build_identity_bucketed_shard(blocked, 1u, &optimized_shard, error)) {
-        sparse::clear(&blocked);
+        clear(&blocked);
         return false;
     }
 
@@ -860,14 +861,14 @@ bool materialize_derived_dataset(const char *source_path,
 
     codec.codec_id = 0u;
     codec.family = dataset_codec_family_blocked_ell;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.scale_value_code = 0u;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     codec.flags = 0u;
 
     partition_rows[0] = blocked.rows;
     partition_nnz[0] = blocked.nnz;
-    partition_aux[0] = (std::uint64_t) sparse::pack_blocked_ell_aux(blocked.block_size, sparse::ell_width_blocks(&blocked));
+    partition_aux[0] = (std::uint64_t) ::cellerator::tensor::base::pack_blocked_ell_aux(blocked.block_size, ell_width_blocks(&blocked));
     partition_row_offsets[1] = blocked.rows;
     shard_offsets[1] = blocked.rows;
     layout.rows = blocked.rows;
@@ -950,7 +951,7 @@ bool materialize_derived_dataset(const char *source_path,
                                            &feature_views,
                                            error)) {
         clear(&optimized_shard);
-        sparse::clear(&blocked);
+        clear(&blocked);
         return false;
     }
     observation_view.extent = (std::uint64_t) request.row_indices.size();
@@ -1002,13 +1003,13 @@ bool materialize_derived_dataset(const char *source_path,
         || !append_dataset_feature_metadata_h5(output_path.c_str(), &feature_view)
         || !append_dataset_user_attributes_h5(output_path.c_str(), &attribute_view)) {
         clear(&optimized_shard);
-        sparse::clear(&blocked);
+        clear(&blocked);
         set_error(error, "failed to write derived dataset");
         return false;
     }
 
     clear(&optimized_shard);
-    sparse::clear(&blocked);
+    clear(&blocked);
 
     if (request.materialize_pack) {
         std::error_code ec;

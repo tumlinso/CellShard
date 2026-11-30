@@ -1,4 +1,5 @@
 #include <CellShard/CellShard.hh>
+#include <Cellerator/common/real/fp16.cuh>
 #include <CellShard/interop/cellerator/sampling.hh>
 
 #include <cstdio>
@@ -9,7 +10,7 @@
 #include <unistd.h>
 
 namespace cs = ::cellshard;
-namespace sampling = ::cellerator::compute::sampling;
+namespace sampling = ::cellerator::geometry::discovery::sampling;
 
 namespace {
 
@@ -26,29 +27,29 @@ int main() {
     ::close(fd);
     std::remove(path);
 
-    cs::sparse::blocked_ell part;
+    ::cellerator::tensor::base::blocked_ell part;
     cs::bucketed_blocked_ell_partition bucket;
     cs::bucketed_blocked_ell_shard shard;
-    cs::sparse::init(&part, 2u, 4u, 4u, 2u, 4u);
-    cs::init(&bucket);
-    cs::init(&shard);
-    require(cs::sparse::allocate(&part) != 0, "failed to allocate blocked-ELL fixture");
+    init(&part, 2u, 4u, 4u, 2u, 4u);
+    init(&bucket);
+    init(&shard);
+    require(allocate(&part) != 0, "failed to allocate blocked-ELL fixture");
     part.blockColIdx[0] = 0u;
     part.blockColIdx[1] = 1u;
-    part.val[0] = __float2half(1.0f);
-    part.val[1] = __float2half(0.0f);
-    part.val[2] = __float2half(2.0f);
-    part.val[3] = __float2half(0.0f);
-    part.val[4] = __float2half(0.0f);
-    part.val[5] = __float2half(3.0f);
-    part.val[6] = __float2half(0.0f);
-    part.val[7] = __float2half(4.0f);
+    part.val[0] = ::cellerator::real::store_f16_storage(1.0f);
+    part.val[1] = ::cellerator::real::store_f16_storage(0.0f);
+    part.val[2] = ::cellerator::real::store_f16_storage(2.0f);
+    part.val[3] = ::cellerator::real::store_f16_storage(0.0f);
+    part.val[4] = ::cellerator::real::store_f16_storage(0.0f);
+    part.val[5] = ::cellerator::real::store_f16_storage(3.0f);
+    part.val[6] = ::cellerator::real::store_f16_storage(0.0f);
+    part.val[7] = ::cellerator::real::store_f16_storage(4.0f);
 
     const std::uint64_t partition_rows[] = {2u};
     const std::uint64_t partition_nnz[] = {4u};
     const std::uint32_t partition_axes[] = {0u};
     const std::uint64_t partition_aux[] = {
-        (std::uint64_t) cs::sparse::pack_blocked_ell_aux(2u, 2ul)};
+        (std::uint64_t) ::cellerator::tensor::base::pack_blocked_ell_aux(2u, 2ul)};
     const std::uint64_t partition_offsets[] = {0u, 2u};
     const std::uint64_t shard_offsets[] = {0u, 2u};
     const std::uint32_t dataset_ids[] = {0u};
@@ -56,7 +57,7 @@ int main() {
     cs::dataset_codec_descriptor codec{};
     codec.codec_id = 0u;
     codec.family = cs::dataset_codec_family_blocked_ell;
-    codec.value_code = (std::uint32_t) ::real::code_of< ::real::storage_t>::code;
+    codec.value_code = (std::uint32_t) ::real::storage_code;
     codec.bits = (std::uint32_t) (sizeof(::real::storage_t) * 8u);
     const cs::dataset_layout_view layout{
         2u, 4u, 4u, 1u, 1u,
@@ -91,7 +92,7 @@ int main() {
         shard.canonical_to_exec_cols[column] = column;
     }
     shard.partitions[0] = bucket;
-    cs::init(&bucket);
+    init(&bucket);
     shard.partition_row_offsets[0] = 0u;
     shard.partition_row_offsets[1] = 2u;
     require(cs::create_dataset_optimized_blocked_ell_h5(path, &layout, nullptr, nullptr) != 0,
@@ -119,9 +120,9 @@ int main() {
                 && view.column_indices[2] == 1u && view.column_indices[3] == 3u,
             "sampled adapter columns mismatch");
 
-    cs::clear(&shard);
-    cs::clear(&bucket);
-    cs::sparse::clear(&part);
+    clear(&shard);
+    clear(&bucket);
+    clear(&part);
     std::remove(path);
     return 0;
 }

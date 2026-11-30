@@ -138,7 +138,7 @@ inline int load_bucketed_sliced_ell_partition_payload(dataset_h5_state *state,
 
 inline int load_dense_partition_payload(dataset_h5_state *state,
                                         unsigned long partition_id,
-                                        dense *part) {
+                                        ::cellshard::dense *part) {
     std::vector<unsigned char> blob;
     char dataset_name[64];
     std::FILE *fp = 0;
@@ -154,7 +154,7 @@ inline int load_dense_partition_payload(dataset_h5_state *state,
     init(part);
     ok = ::cellshard::load(fp, part);
     std::fclose(fp);
-    if (!ok || !dense_is_packed_row_major(part)) {
+    if (!ok || !::cellshard::dense_is_packed_row_major(part)) {
         clear(part);
         return 0;
     }
@@ -176,8 +176,8 @@ inline int load_quantized_blocked_ell_partition_payload(dataset_h5_state *state,
     if (!read_blob_dataset(state->payload_quantized_blocked_ell, dataset_name, &blob)) return 0;
     fp = fmemopen(blob.data(), blob.size(), "rb");
     if (fp == 0) return 0;
-    sparse::clear(part);
-    sparse::init(part);
+    clear(part);
+    init(part);
     ok = ::cellshard::load(fp, part);
     std::fclose(fp);
     return ok;
@@ -187,23 +187,23 @@ inline int load_quantized_blocked_ell_partition_payload(dataset_h5_state *state,
 inline int prepare_blocked_ell_parts_from_state(const dataset_h5_state *state,
                                                 unsigned long begin,
                                                 unsigned long end,
-                                                sparse::blocked_ell **parts_out) {
+                                                ::cellerator::tensor::base::blocked_ell **parts_out) {
     unsigned long partition_id = 0;
 
     if (state == 0 || parts_out == 0 || begin > end || end > state->num_partitions) return 0;
     for (partition_id = begin; partition_id < end; ++partition_id) {
         const unsigned long aux = (unsigned long) state->partition_aux[partition_id];
-        const types::u32 block_size = sparse::unpack_blocked_ell_block_size(aux);
-        const types::u32 ell_cols = sparse::unpack_blocked_ell_cols(aux);
-        sparse::blocked_ell *part = new sparse::blocked_ell;
-        sparse::init(part,
+        const types::u32 block_size = ::cellerator::tensor::base::unpack_blocked_ell_block_size(aux);
+        const types::u32 ell_cols = ::cellerator::tensor::base::unpack_blocked_ell_cols(aux);
+        ::cellerator::tensor::base::blocked_ell *part = new ::cellerator::tensor::base::blocked_ell;
+        init(part,
                      (types::dim_t) state->partition_rows[partition_id],
                      (types::dim_t) state->cols,
                      (types::nnz_t) state->partition_nnz[partition_id],
                      block_size,
                      ell_cols);
-        if (!sparse::allocate(part)) {
-            sparse::clear(part);
+        if (!allocate(part)) {
+            clear(part);
             delete part;
             return 0;
         }
@@ -212,12 +212,12 @@ inline int prepare_blocked_ell_parts_from_state(const dataset_h5_state *state,
     return 1;
 }
 
-inline void clear_blocked_ell_parts(sparse::blocked_ell **parts, unsigned long count) {
+inline void clear_blocked_ell_parts(::cellerator::tensor::base::blocked_ell **parts, unsigned long count) {
     unsigned long i = 0;
     if (parts == 0) return;
     for (i = 0; i < count; ++i) {
         if (parts[i] != 0) {
-            sparse::clear(parts[i]);
+            clear(parts[i]);
             delete parts[i];
             parts[i] = 0;
         }
@@ -228,7 +228,7 @@ inline int fill_blocked_ell_parts_from_loaded_shard(const dataset_h5_state *stat
                                                     unsigned long shard_id,
                                                     unsigned long begin,
                                                     unsigned long end,
-                                                    sparse::blocked_ell **parts) {
+                                                    ::cellerator::tensor::base::blocked_ell **parts) {
     const unsigned long partition_count = end - begin;
     const std::uint64_t shard_idx_base = state->shard_block_idx_offsets[shard_id];
     const std::uint64_t shard_value_base = state->shard_value_offsets[shard_id];
@@ -304,7 +304,7 @@ inline int clone_bucketed_partition(bucketed_blocked_ell_partition *dst,
     dst->cols = src->cols;
     dst->nnz = src->nnz;
     dst->segment_count = src->segment_count;
-    dst->segments = dst->segment_count != 0u ? (sparse::blocked_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(sparse::blocked_ell)) : 0;
+    dst->segments = dst->segment_count != 0u ? (::cellerator::tensor::base::blocked_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(::cellerator::tensor::base::blocked_ell)) : 0;
     dst->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) dst->segment_count + 1u, sizeof(std::uint32_t));
     if ((dst->segment_count != 0u && (dst->segments == 0 || dst->segment_row_offsets == 0))
         || !duplicate_u32_array(&dst->exec_to_canonical_rows, src->exec_to_canonical_rows, src->rows)
@@ -320,13 +320,13 @@ inline int clone_bucketed_partition(bucketed_blocked_ell_partition *dst,
                     ((std::size_t) dst->segment_count + 1u) * sizeof(std::uint32_t));
     }
     for (segment = 0u; segment < dst->segment_count; ++segment) {
-        sparse::init(dst->segments + segment,
+        init(dst->segments + segment,
                      src->segments[segment].rows,
                      src->segments[segment].cols,
                      src->segments[segment].nnz,
                      src->segments[segment].block_size,
                      src->segments[segment].ell_cols);
-        if (!sparse::allocate(dst->segments + segment)) {
+        if (!allocate(dst->segments + segment)) {
             clear(dst);
             return 0;
         }
@@ -357,7 +357,7 @@ inline int clone_bucketed_sliced_partition(bucketed_sliced_ell_partition *dst,
     dst->nnz = src->nnz;
     dst->segment_count = src->segment_count;
     dst->canonical_slice_count = src->canonical_slice_count;
-    dst->segments = dst->segment_count != 0u ? (sparse::sliced_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(sparse::sliced_ell)) : 0;
+    dst->segments = dst->segment_count != 0u ? (::cellerator::tensor::base::sliced_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(::cellerator::tensor::base::sliced_ell)) : 0;
     dst->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) dst->segment_count + 1u, sizeof(std::uint32_t));
     dst->canonical_slice_row_offsets =
         (std::uint32_t *) std::calloc((std::size_t) dst->canonical_slice_count + 1u, sizeof(std::uint32_t));
@@ -387,9 +387,9 @@ inline int clone_bucketed_sliced_partition(bucketed_sliced_ell_partition *dst,
                     (std::size_t) dst->canonical_slice_count * sizeof(std::uint32_t));
     }
     for (segment = 0u; segment < dst->segment_count; ++segment) {
-        const sparse::sliced_ell *src_segment = src->segments + segment;
-        sparse::init(dst->segments + segment, src_segment->rows, src_segment->cols, src_segment->nnz);
-        if (!sparse::allocate(dst->segments + segment,
+        const ::cellerator::tensor::base::sliced_ell *src_segment = src->segments + segment;
+        init(dst->segments + segment, src_segment->rows, src_segment->cols, src_segment->nnz);
+        if (!allocate(dst->segments + segment,
                               src_segment->slice_count,
                               src_segment->slice_row_offsets,
                               src_segment->slice_widths)) {
@@ -413,7 +413,7 @@ inline int clone_bucketed_sliced_partition(bucketed_sliced_ell_partition *dst,
 #if CELLSHARD_ENABLE_CUDA
 struct sliced_execution_device_cache_entry {
     bucketed_sliced_ell_partition host_partition;
-    device::partition_record<sparse::sliced_ell> *device_segments;
+    device::partition_record<::cellerator::tensor::base::sliced_ell> *device_segments;
     std::uint64_t resident_bytes;
     std::uint64_t last_use_tick;
     int valid;
@@ -439,18 +439,18 @@ struct sliced_execution_device_cache_state {
     std::vector<sliced_execution_device_cache_entry> entries;
 };
 
-inline std::size_t sliced_ell_device_bytes(const sparse::sliced_ell *src) {
+inline std::size_t sliced_ell_device_bytes(const ::cellerator::tensor::base::sliced_ell *src) {
     const std::size_t slice_offsets_bytes = src != 0 ? (std::size_t) (src->slice_count + 1u) * sizeof(unsigned int) : 0u;
     const std::size_t widths_offset = device::align_up_bytes(slice_offsets_bytes, alignof(unsigned int));
     const std::size_t widths_bytes = src != 0 ? (std::size_t) src->slice_count * sizeof(unsigned int) : 0u;
     const std::size_t slot_offsets_offset = device::align_up_bytes(widths_offset + widths_bytes, alignof(unsigned int));
     const std::size_t slot_offsets_bytes = src != 0 ? (std::size_t) src->slice_count * sizeof(unsigned int) : 0u;
-    const std::size_t total_slots = src != 0 ? (std::size_t) sparse::total_slots(src) : 0u;
+    const std::size_t total_slots = src != 0 ? (std::size_t) ::cellerator::tensor::base::total_slots(src) : 0u;
     const std::size_t col_offset = device::align_up_bytes(slot_offsets_offset + slot_offsets_bytes, alignof(unsigned int));
     const std::size_t col_bytes = total_slots * sizeof(unsigned int);
     const std::size_t val_offset = device::align_up_bytes(col_offset + col_bytes, alignof(__half));
     const std::size_t val_bytes = total_slots * sizeof(__half);
-    const std::size_t payload_offset = device::align_up_bytes(sizeof(device::sliced_ell_view), alignof(unsigned int));
+    const std::size_t payload_offset = device::align_up_bytes(sizeof(::cellerator::tensor::base::device::SlicedEllView), alignof(unsigned int));
     return payload_offset + val_offset + val_bytes;
 }
 
@@ -624,7 +624,7 @@ inline std::uint64_t mix_signature(std::uint64_t seed, std::uint64_t value) {
     return fnv1a_mix(seed, &value, sizeof(value));
 }
 
-inline int build_shard_column_maps(sparse::blocked_ell *const *parts,
+inline int build_shard_column_maps(::cellerator::tensor::base::blocked_ell *const *parts,
                                    std::uint32_t partition_count,
                                    std::uint32_t cols,
                                    std::uint32_t **exec_to_canonical_cols,
@@ -650,10 +650,10 @@ inline int build_shard_column_maps(sparse::blocked_ell *const *parts,
     }
 
     for (partition = 0u; partition < partition_count; ++partition) {
-        const sparse::blocked_ell *part = parts != 0 ? parts[partition] : 0;
-        const std::uint32_t row_block_count = part != 0 ? sparse::row_block_count(part) : 0u;
+        const ::cellerator::tensor::base::blocked_ell *part = parts != 0 ? parts[partition] : 0;
+        const std::uint32_t row_block_count = part != 0 ? ::cellerator::tensor::base::row_block_count(part) : 0u;
         const std::uint32_t block_size = part != 0 ? part->block_size : 0u;
-        const std::uint32_t width_blocks = part != 0 ? sparse::ell_width_blocks(part) : 0u;
+        const std::uint32_t width_blocks = part != 0 ? ell_width_blocks(part) : 0u;
         if (part == 0 || block_size == 0u) return 0;
         for (std::uint32_t row_block = 0u; row_block < row_block_count; ++row_block, ++global_row_block) {
             const std::uint32_t row_begin = row_block * block_size;
@@ -661,7 +661,7 @@ inline int build_shard_column_maps(sparse::blocked_ell *const *parts,
                 row_begin < part->rows ? std::min<std::uint32_t>(block_size, part->rows - row_begin) : 0u;
             for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
                 const types::idx_t block_col = part->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                     const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                     bool seen = false;
@@ -718,19 +718,19 @@ inline int build_shard_column_maps(sparse::blocked_ell *const *parts,
     return 1;
 }
 
-inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
-                                        sparse::coo *out) {
+inline int blocked_ell_to_canonical_coo(const ::cellerator::tensor::base::blocked_ell *part,
+                                        ::cellshard::triplet *out) {
     const std::uint32_t block_size = part != 0 ? part->block_size : 0u;
-    const std::uint32_t width_blocks = part != 0 ? sparse::ell_width_blocks(part) : 0u;
+    const std::uint32_t width_blocks = part != 0 ? ell_width_blocks(part) : 0u;
     std::size_t actual_nnz = 0u;
     std::size_t emitted = 0u;
     if (part == 0 || out == 0) return 0;
-    sparse::clear(out);
+    clear(out);
     for (std::uint32_t row = 0u; row < part->rows; ++row) {
         const std::uint32_t row_block = row / block_size;
         for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
             const types::idx_t block_col = part->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-            if (block_col == sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const real::storage_t value =
@@ -740,13 +740,13 @@ inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
             }
         }
     }
-    sparse::init(out, part->rows, part->cols, (types::nnz_t) actual_nnz);
-    if (!sparse::allocate(out)) return 0;
+    init(out, part->rows, part->cols, (types::nnz_t) actual_nnz);
+    if (!allocate(out)) return 0;
     for (std::uint32_t row = 0u; row < part->rows; ++row) {
         const std::uint32_t row_block = row / block_size;
         for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
             const types::idx_t block_col = part->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-            if (block_col == sparse::blocked_ell_invalid_col) continue;
+            if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
             for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                 const std::uint32_t col = (std::uint32_t) block_col * block_size + col_in_block;
                 const real::storage_t value =
@@ -760,23 +760,23 @@ inline int blocked_ell_to_canonical_coo(const sparse::blocked_ell *part,
         }
     }
     if (emitted != out->nnz) {
-        sparse::clear(out);
+        clear(out);
         return 0;
     }
     return 1;
 }
 
-inline int extract_sampled_rows_from_coo(const sparse::coo *src,
+inline int extract_sampled_rows_from_coo(const ::cellshard::triplet *src,
                                          std::uint32_t global_row_base,
                                          std::uint32_t sample_stride,
-                                         sparse::coo *out) {
+                                         ::cellshard::triplet *out) {
     std::vector<std::uint32_t> row_map;
     std::size_t sampled_nnz = 0u;
     std::uint32_t sampled_rows = 0u;
     std::size_t emitted = 0u;
     if (src == 0 || out == 0 || sample_stride == 0u) return 0;
-    sparse::clear(out);
-    sparse::init(out, 0u, src->cols, 0u);
+    clear(out);
+    init(out, 0u, src->cols, 0u);
     if (src->rows == 0u || src->nnz == 0u) return 1;
     row_map.assign((std::size_t) src->rows, std::numeric_limits<std::uint32_t>::max());
     for (std::uint32_t row = 0u; row < src->rows; ++row) {
@@ -787,8 +787,8 @@ inline int extract_sampled_rows_from_coo(const sparse::coo *src,
     for (types::nnz_t i = 0u; i < src->nnz; ++i) {
         if (row_map[(std::size_t) src->rowIdx[i]] != std::numeric_limits<std::uint32_t>::max()) ++sampled_nnz;
     }
-    sparse::init(out, sampled_rows, src->cols, (types::nnz_t) sampled_nnz);
-    if (!sparse::allocate(out)) return 0;
+    init(out, sampled_rows, src->cols, (types::nnz_t) sampled_nnz);
+    if (!allocate(out)) return 0;
     for (types::nnz_t i = 0u; i < src->nnz; ++i) {
         const std::uint32_t sampled_row = row_map[(std::size_t) src->rowIdx[i]];
         if (sampled_row == std::numeric_limits<std::uint32_t>::max()) continue;
@@ -800,24 +800,24 @@ inline int extract_sampled_rows_from_coo(const sparse::coo *src,
     return emitted == sampled_nnz;
 }
 
-inline int build_sampled_shard_coo(sparse::blocked_ell *const *parts,
+inline int build_sampled_shard_coo(::cellerator::tensor::base::blocked_ell *const *parts,
                                    std::uint32_t partition_count,
                                    std::uint32_t cols,
                                    std::uint32_t max_sample_rows,
-                                   sparse::coo *out) {
+                                   ::cellshard::triplet *out) {
     std::uint64_t total_rows = 0u;
     std::uint32_t sample_stride = 1u;
     std::uint32_t global_row_base = 0u;
-    sparse::coo canonical;
-    sparse::coo sampled_part;
+    ::cellshard::triplet canonical;
+    ::cellshard::triplet sampled_part;
     int ok = 0;
     if (out == 0) return 0;
-    sparse::clear(out);
-    sparse::init(out, 0u, cols, 0u);
-    sparse::init(&canonical);
-    sparse::init(&sampled_part);
+    clear(out);
+    init(out, 0u, cols, 0u);
+    init(&canonical);
+    init(&sampled_part);
     for (std::uint32_t partition = 0u; partition < partition_count; ++partition) {
-        const sparse::blocked_ell *part = parts != 0 ? parts[partition] : 0;
+        const ::cellerator::tensor::base::blocked_ell *part = parts != 0 ? parts[partition] : 0;
         if (part == 0) goto done;
         total_rows += part->rows;
     }
@@ -829,45 +829,45 @@ inline int build_sampled_shard_coo(sparse::blocked_ell *const *parts,
         ? 1u
         : (std::uint32_t) std::max<std::uint64_t>(1u, (total_rows + (std::uint64_t) max_sample_rows - 1u) / (std::uint64_t) max_sample_rows);
     for (std::uint32_t partition = 0u; partition < partition_count; ++partition) {
-        const sparse::blocked_ell *part = parts != 0 ? parts[partition] : 0;
-        sparse::clear(&canonical);
-        sparse::clear(&sampled_part);
-        sparse::init(&canonical);
-        sparse::init(&sampled_part);
+        const ::cellerator::tensor::base::blocked_ell *part = parts != 0 ? parts[partition] : 0;
+        clear(&canonical);
+        clear(&sampled_part);
+        init(&canonical);
+        init(&sampled_part);
         if (part == 0) goto done;
         if (!blocked_ell_to_canonical_coo(part, &canonical)) goto done;
         if (!extract_sampled_rows_from_coo(&canonical, global_row_base, sample_stride, &sampled_part)) goto done;
-        if (!sparse::append_rows(out, &sampled_part)) goto done;
+        if (!append_rows(out, &sampled_part)) goto done;
         global_row_base += part->rows;
     }
     ok = 1;
 
 done:
-    sparse::clear(&canonical);
-    sparse::clear(&sampled_part);
+    clear(&canonical);
+    clear(&sampled_part);
     if (!ok) {
-        sparse::clear(out);
-        sparse::init(out);
+        clear(out);
+        init(out);
     }
     return ok;
 }
 
-inline int apply_coo_permutation(const sparse::coo *src,
+inline int apply_coo_permutation(const ::cellshard::triplet *src,
                                  const std::uint32_t *canonical_to_exec_rows,
                                  const std::uint32_t *canonical_to_exec_cols,
-                                 sparse::coo *out) {
+                                 ::cellshard::triplet *out) {
     if (src == 0 || out == 0) return 0;
-    sparse::clear(out);
-    sparse::init(out, src->rows, src->cols, src->nnz);
-    if (!sparse::allocate(out)) return 0;
+    clear(out);
+    init(out, src->rows, src->cols, src->nnz);
+    if (!allocate(out)) return 0;
     for (types::nnz_t i = 0u; i < src->nnz; ++i) {
         const std::uint32_t row = src->rowIdx[i];
         const std::uint32_t col = src->colIdx[i];
         const std::uint32_t exec_row = canonical_to_exec_rows != 0 ? canonical_to_exec_rows[row] : row;
         const std::uint32_t exec_col = canonical_to_exec_cols != 0 ? canonical_to_exec_cols[col] : col;
         if (exec_row >= src->rows || exec_col >= src->cols) {
-            sparse::clear(out);
-            sparse::init(out);
+            clear(out);
+            init(out);
             return 0;
         }
         out->rowIdx[i] = exec_row;
@@ -878,7 +878,7 @@ inline int apply_coo_permutation(const sparse::coo *src,
 }
 
 inline int build_single_segment_execution_partition(bucketed_blocked_ell_partition *out,
-                                                    const sparse::blocked_ell *part,
+                                                    const ::cellerator::tensor::base::blocked_ell *part,
                                                     const std::uint32_t *exec_to_canonical_rows,
                                                     const std::uint32_t *canonical_to_exec_rows,
                                                     const std::uint32_t *exec_to_canonical_cols,
@@ -895,7 +895,7 @@ inline int build_single_segment_execution_partition(bucketed_blocked_ell_partiti
     out->cols = part->cols;
     out->nnz = part->nnz;
     out->segment_count = 1u;
-    out->segments = (sparse::blocked_ell *) std::calloc(1u, sizeof(sparse::blocked_ell));
+    out->segments = (::cellerator::tensor::base::blocked_ell *) std::calloc(1u, sizeof(::cellerator::tensor::base::blocked_ell));
     out->segment_row_offsets = (std::uint32_t *) std::calloc(2u, sizeof(std::uint32_t));
     if (out->segments == 0 || out->segment_row_offsets == 0
         || !duplicate_u32_array(&out->exec_to_canonical_rows, exec_to_canonical_rows, out->rows)
@@ -905,13 +905,13 @@ inline int build_single_segment_execution_partition(bucketed_blocked_ell_partiti
         clear(out);
         return 0;
     }
-    sparse::init(out->segments + 0u,
+    init(out->segments + 0u,
                  part->rows,
                  part->cols,
                  part->nnz,
                  part->block_size,
                  part->ell_cols);
-    if (!sparse::allocate(out->segments + 0u)) {
+    if (!allocate(out->segments + 0u)) {
         clear(out);
         return 0;
     }
@@ -928,7 +928,7 @@ inline int build_single_segment_execution_partition(bucketed_blocked_ell_partiti
                     value_count * sizeof(real::storage_t));
     }
     if (execution_bytes_out != 0) {
-        *execution_bytes_out = (std::uint64_t) packed_bytes((const sparse::blocked_ell *) 0,
+        *execution_bytes_out = (std::uint64_t) packed_bytes((const ::cellerator::tensor::base::blocked_ell *) 0,
                                                             out->segments[0].rows,
                                                             out->segments[0].cols,
                                                             out->segments[0].nnz,
@@ -940,22 +940,22 @@ inline int build_single_segment_execution_partition(bucketed_blocked_ell_partiti
 
 inline int bucketed_partition_to_canonical_coo(const bucketed_blocked_ell_partition *part,
                                                const std::uint32_t *exec_to_canonical_cols,
-                                               sparse::coo *out) {
+                                               ::cellshard::triplet *out) {
     std::size_t actual_nnz = 0u;
     std::size_t emitted = 0u;
     if (part == 0 || out == 0) return 0;
-    sparse::clear(out);
+    clear(out);
     for (std::uint32_t segment = 0u; segment < part->segment_count; ++segment) {
-        const sparse::blocked_ell *seg = part->segments + segment;
+        const ::cellerator::tensor::base::blocked_ell *seg = part->segments + segment;
         const std::uint32_t block_size = seg->block_size;
-        const std::uint32_t width_blocks = sparse::ell_width_blocks(seg);
+        const std::uint32_t width_blocks = ell_width_blocks(seg);
         const std::uint32_t exec_row_base = part->segment_row_offsets[segment];
         for (std::uint32_t row = 0u; row < seg->rows; ++row) {
             const std::uint32_t row_block = row / block_size;
             const std::uint32_t canonical_row = part->exec_to_canonical_rows[exec_row_base + row];
             for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
                 const types::idx_t block_col = seg->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                     const std::uint32_t exec_col = (std::uint32_t) block_col * block_size + col_in_block;
                     const real::storage_t value =
@@ -966,19 +966,19 @@ inline int bucketed_partition_to_canonical_coo(const bucketed_blocked_ell_partit
             }
         }
     }
-    sparse::init(out, part->rows, part->cols, (types::nnz_t) actual_nnz);
-    if (!sparse::allocate(out)) return 0;
+    init(out, part->rows, part->cols, (types::nnz_t) actual_nnz);
+    if (!allocate(out)) return 0;
     for (std::uint32_t segment = 0u; segment < part->segment_count; ++segment) {
-        const sparse::blocked_ell *seg = part->segments + segment;
+        const ::cellerator::tensor::base::blocked_ell *seg = part->segments + segment;
         const std::uint32_t block_size = seg->block_size;
-        const std::uint32_t width_blocks = sparse::ell_width_blocks(seg);
+        const std::uint32_t width_blocks = ell_width_blocks(seg);
         const std::uint32_t exec_row_base = part->segment_row_offsets[segment];
         for (std::uint32_t row = 0u; row < seg->rows; ++row) {
             const std::uint32_t row_block = row / block_size;
             const std::uint32_t canonical_row = part->exec_to_canonical_rows[exec_row_base + row];
             for (std::uint32_t slot = 0u; slot < width_blocks; ++slot) {
                 const types::idx_t block_col = seg->blockColIdx[(std::size_t) row_block * width_blocks + slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
                 for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
                     const std::uint32_t exec_col = (std::uint32_t) block_col * block_size + col_in_block;
                     const real::storage_t value =
@@ -993,13 +993,13 @@ inline int bucketed_partition_to_canonical_coo(const bucketed_blocked_ell_partit
         }
     }
     if (emitted != out->nnz) {
-        sparse::clear(out);
+        clear(out);
         return 0;
     }
     return 1;
 }
 
-inline int load_or_materialize_blocked_ell_parts(sharded<sparse::blocked_ell> *m,
+inline int load_or_materialize_blocked_ell_parts(sharded<::cellerator::tensor::base::blocked_ell> *m,
                                                  dataset_h5_state *state,
                                                  unsigned long shard_id,
                                                  unsigned long begin,
@@ -1008,7 +1008,7 @@ inline int load_or_materialize_blocked_ell_parts(sharded<sparse::blocked_ell> *m
                                                  int store_to_cache,
                                                  int require_cache_hit_only) {
     const unsigned long partition_count = end - begin;
-    sparse::blocked_ell **parts = 0;
+    ::cellerator::tensor::base::blocked_ell **parts = 0;
     unsigned long i = 0;
     int ok = 0;
 
@@ -1018,7 +1018,7 @@ inline int load_or_materialize_blocked_ell_parts(sharded<sparse::blocked_ell> *m
     if (require_cache_hit_only) return 0;
     if (!load_blocked_ell_shard_payload(state, shard_id)) return 0;
 
-    parts = (sparse::blocked_ell **) std::calloc((std::size_t) partition_count, sizeof(sparse::blocked_ell *));
+    parts = (::cellerator::tensor::base::blocked_ell **) std::calloc((std::size_t) partition_count, sizeof(::cellerator::tensor::base::blocked_ell *));
     if (parts == 0) return 0;
     if (!prepare_blocked_ell_parts_from_state(state, begin, end, parts)) goto done;
     if (!fill_blocked_ell_parts_from_loaded_shard(state, shard_id, begin, end, parts)) goto done;
@@ -1047,27 +1047,27 @@ struct execution_bucket_layout {
     std::vector<std::uint32_t> segment_width_blocks;
 };
 
-inline std::uint32_t count_valid_block_slots(const sparse::blocked_ell *part, std::uint32_t row_block) {
-    const std::uint32_t width = sparse::ell_width_blocks(part);
+inline std::uint32_t count_valid_block_slots(const ::cellerator::tensor::base::blocked_ell *part, std::uint32_t row_block) {
+    const std::uint32_t width = ell_width_blocks(part);
     std::uint32_t count = 0u;
     std::uint32_t slot = 0u;
-    if (part == 0 || part->blockColIdx == 0 || row_block >= sparse::row_block_count(part)) return 0u;
+    if (part == 0 || part->blockColIdx == 0 || row_block >= row_block_count(part)) return 0u;
     for (slot = 0u; slot < width; ++slot) {
-        if (part->blockColIdx[(std::size_t) row_block * width + slot] != sparse::blocked_ell_invalid_col) ++count;
+        if (part->blockColIdx[(std::size_t) row_block * width + slot] != ::cellerator::tensor::base::blocked_ell_invalid_col) ++count;
     }
     return count;
 }
 
-inline std::uint32_t rows_in_row_block(const sparse::blocked_ell *part, std::uint32_t row_block) {
+inline std::uint32_t rows_in_row_block(const ::cellerator::tensor::base::blocked_ell *part, std::uint32_t row_block) {
     const std::uint32_t row_begin = part != 0 ? row_block * part->block_size : 0u;
     if (part == 0 || row_begin >= part->rows) return 0u;
     return std::min<std::uint32_t>(part->block_size, part->rows - row_begin);
 }
 
-inline int build_execution_bucket_layout(const sparse::blocked_ell *part,
+inline int build_execution_bucket_layout(const ::cellerator::tensor::base::blocked_ell *part,
                                          std::uint32_t requested_bucket_count,
                                          execution_bucket_layout *layout) {
-    const std::uint32_t row_block_count = part != 0 ? sparse::row_block_count(part) : 0u;
+    const std::uint32_t row_block_count = part != 0 ? ::cellerator::tensor::base::row_block_count(part) : 0u;
     const std::uint32_t full_block_rows = part != 0 ? part->block_size : 0u;
     const std::uint32_t sortable_row_blocks =
         row_block_count != 0u && rows_in_row_block(part, row_block_count - 1u) != full_block_rows
@@ -1130,7 +1130,7 @@ inline int build_execution_bucket_layout(const sparse::blocked_ell *part,
 }
 
 inline int allocate_bucketed_execution_partition(bucketed_blocked_ell_partition *out,
-                                                 const sparse::blocked_ell *part,
+                                                 const ::cellerator::tensor::base::blocked_ell *part,
                                                  const execution_bucket_layout &layout) {
     std::uint32_t segment = 0u;
     std::uint32_t row_cursor = 0u;
@@ -1140,7 +1140,7 @@ inline int allocate_bucketed_execution_partition(bucketed_blocked_ell_partition 
     out->cols = part->cols;
     out->nnz = part->nnz;
     out->segment_count = (std::uint32_t) layout.segment_width_blocks.size();
-    out->segments = out->segment_count != 0u ? (sparse::blocked_ell *) std::calloc((std::size_t) out->segment_count, sizeof(sparse::blocked_ell)) : 0;
+    out->segments = out->segment_count != 0u ? (::cellerator::tensor::base::blocked_ell *) std::calloc((std::size_t) out->segment_count, sizeof(::cellerator::tensor::base::blocked_ell)) : 0;
     out->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) out->segment_count + 1u, sizeof(std::uint32_t));
     out->exec_to_canonical_rows = out->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) out->rows, sizeof(std::uint32_t)) : 0;
     out->canonical_to_exec_rows = out->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) out->rows, sizeof(std::uint32_t)) : 0;
@@ -1161,30 +1161,30 @@ inline int allocate_bucketed_execution_partition(bucketed_blocked_ell_partition 
         }
         out->segment_row_offsets[segment] = row_cursor;
         row_cursor += seg_rows;
-        sparse::init(out->segments + segment,
+        init(out->segments + segment,
                      seg_rows,
                      part->cols,
                      seg_nnz,
                      part->block_size,
                      layout.segment_width_blocks[segment] * part->block_size);
-        if (!sparse::allocate(out->segments + segment)) {
+        if (!allocate(out->segments + segment)) {
             clear(out);
             return 0;
         }
-        std::memset(out->segments[segment].storage, 0, sparse::bytes(out->segments + segment) - sizeof(sparse::blocked_ell));
+        std::memset(out->segments[segment].storage, 0, bytes(out->segments + segment) - sizeof(::cellerator::tensor::base::blocked_ell));
         {
-            const std::size_t idx_count = (std::size_t) sparse::row_block_count(out->segments + segment)
-                * (std::size_t) sparse::ell_width_blocks(out->segments + segment);
-            for (std::size_t idx = 0u; idx < idx_count; ++idx) out->segments[segment].blockColIdx[idx] = sparse::blocked_ell_invalid_col;
+            const std::size_t idx_count = (std::size_t) row_block_count(out->segments + segment)
+                * (std::size_t) ell_width_blocks(out->segments + segment);
+            for (std::size_t idx = 0u; idx < idx_count; ++idx) out->segments[segment].blockColIdx[idx] = ::cellerator::tensor::base::blocked_ell_invalid_col;
         }
     }
     out->segment_row_offsets[out->segment_count] = row_cursor;
     return row_cursor == out->rows;
 }
 
-inline std::uint64_t execution_segment_bytes(const sparse::blocked_ell *part) {
+inline std::uint64_t execution_segment_bytes(const ::cellerator::tensor::base::blocked_ell *part) {
     return part != 0
-        ? (std::uint64_t) packed_bytes((const sparse::blocked_ell *) 0,
+        ? (std::uint64_t) packed_bytes((const ::cellerator::tensor::base::blocked_ell *) 0,
                                        part->rows,
                                        part->cols,
                                        part->nnz,
@@ -1194,16 +1194,16 @@ inline std::uint64_t execution_segment_bytes(const sparse::blocked_ell *part) {
 }
 
 inline int fill_bucketed_execution_partition(bucketed_blocked_ell_partition *out,
-                                             const sparse::blocked_ell *part,
+                                             const ::cellerator::tensor::base::blocked_ell *part,
                                              const execution_bucket_layout &layout) {
     const std::uint32_t block_size = part != 0 ? part->block_size : 0u;
-    const std::uint32_t src_width = part != 0 ? sparse::ell_width_blocks(part) : 0u;
+    const std::uint32_t src_width = part != 0 ? ell_width_blocks(part) : 0u;
     std::uint32_t segment = 0u;
     if (out == 0 || part == 0) return 0;
     for (segment = 0u; segment < out->segment_count; ++segment) {
         const std::uint32_t rb_begin = layout.segment_row_block_offsets[segment];
         const std::uint32_t rb_end = layout.segment_row_block_offsets[segment + 1u];
-        sparse::blocked_ell *dst = out->segments + segment;
+        ::cellerator::tensor::base::blocked_ell *dst = out->segments + segment;
         std::uint32_t dst_rb = 0u;
         std::uint32_t exec_row = out->segment_row_offsets[segment];
         for (std::uint32_t pos = rb_begin; pos < rb_end; ++pos, ++dst_rb) {
@@ -1218,8 +1218,8 @@ inline int fill_bucketed_execution_partition(bucketed_blocked_ell_partition *out
             }
             for (std::uint32_t src_slot = 0u; src_slot < src_width; ++src_slot) {
                 const types::idx_t block_col = part->blockColIdx[src_slot_base + src_slot];
-                if (block_col == sparse::blocked_ell_invalid_col) continue;
-                dst->blockColIdx[(std::size_t) dst_rb * sparse::ell_width_blocks(dst) + dst_slot] = block_col;
+                if (block_col == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
+                dst->blockColIdx[(std::size_t) dst_rb * ell_width_blocks(dst) + dst_slot] = block_col;
                 for (std::uint32_t row_in_block = 0u; row_in_block < src_rows; ++row_in_block) {
                     const std::size_t src_offset =
                         (std::size_t) (src_rb * block_size + row_in_block) * part->ell_cols + (std::size_t) src_slot * block_size;
@@ -1236,7 +1236,7 @@ inline int fill_bucketed_execution_partition(bucketed_blocked_ell_partition *out
 }
 
 inline int build_bucketed_execution_partition(bucketed_blocked_ell_partition *out,
-                                              const sparse::blocked_ell *part,
+                                              const ::cellerator::tensor::base::blocked_ell *part,
                                               std::uint32_t requested_bucket_count,
                                               std::uint64_t *bucketed_bytes_out) {
     execution_bucket_layout layout;
@@ -1277,10 +1277,10 @@ inline int build_bucketed_execution_partition(bucketed_blocked_ell_partition *ou
     return 1;
 }
 
-inline int choose_bucket_count_for_part(const sparse::blocked_ell *part,
+inline int choose_bucket_count_for_part(const ::cellerator::tensor::base::blocked_ell *part,
                                         std::uint32_t *bucket_count_out,
                                         std::uint64_t *bucketed_bytes_out) {
-    const std::uint32_t row_blocks = part != 0 ? sparse::row_block_count(part) : 0u;
+    const std::uint32_t row_blocks = part != 0 ? row_block_count(part) : 0u;
     const std::uint32_t max_buckets = std::min<std::uint32_t>(8u, row_blocks);
     bucketed_blocked_ell_partition trial;
     std::uint32_t best_buckets = 1u;
@@ -1313,8 +1313,8 @@ struct sliced_execution_bucket_layout {
     std::vector<std::uint32_t> segment_widths;
 };
 
-inline std::uint32_t count_valid_sliced_slots(const sparse::sliced_ell *part, std::uint32_t row) {
-    return part != 0 ? sparse::row_nnz(part, row) : 0u;
+inline std::uint32_t count_valid_sliced_slots(const ::cellerator::tensor::base::sliced_ell *part, std::uint32_t row) {
+    return part != 0 ? row_nnz(part, row) : 0u;
 }
 
 inline std::uint64_t packed_single_slice_segment_bytes(std::uint32_t rows, std::uint32_t width) {
@@ -1341,7 +1341,7 @@ inline bool sliced_bucket_dp_line_is_redundant(const sliced_bucket_dp_line &lhs,
     return left <= right;
 }
 
-inline int build_sliced_execution_bucket_layout(const sparse::sliced_ell *part,
+inline int build_sliced_execution_bucket_layout(const ::cellerator::tensor::base::sliced_ell *part,
                                                 std::uint32_t requested_bucket_count,
                                                 sliced_execution_bucket_layout *layout) {
     const std::uint32_t row_count = part != 0 ? part->rows : 0u;
@@ -1472,7 +1472,7 @@ inline std::uint64_t sliced_execution_layout_bytes(const sliced_execution_bucket
 }
 
 inline int allocate_bucketed_sliced_execution_partition(bucketed_sliced_ell_partition *out,
-                                                        const sparse::sliced_ell *part,
+                                                        const ::cellerator::tensor::base::sliced_ell *part,
                                                         const sliced_execution_bucket_layout &layout) {
     std::uint32_t segment = 0u;
     std::uint32_t row_cursor = 0u;
@@ -1483,7 +1483,7 @@ inline int allocate_bucketed_sliced_execution_partition(bucketed_sliced_ell_part
     out->nnz = part->nnz;
     out->segment_count = (std::uint32_t) layout.segment_widths.size();
     out->canonical_slice_count = part->slice_count;
-    out->segments = out->segment_count != 0u ? (sparse::sliced_ell *) std::calloc((std::size_t) out->segment_count, sizeof(sparse::sliced_ell)) : 0;
+    out->segments = out->segment_count != 0u ? (::cellerator::tensor::base::sliced_ell *) std::calloc((std::size_t) out->segment_count, sizeof(::cellerator::tensor::base::sliced_ell)) : 0;
     out->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) out->segment_count + 1u, sizeof(std::uint32_t));
     out->exec_to_canonical_rows = out->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) out->rows, sizeof(std::uint32_t)) : 0;
     out->canonical_to_exec_rows = out->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) out->rows, sizeof(std::uint32_t)) : 0;
@@ -1522,8 +1522,8 @@ inline int allocate_bucketed_sliced_execution_partition(bucketed_sliced_ell_part
         }
         out->segment_row_offsets[segment] = row_cursor;
         row_cursor += seg_rows;
-        sparse::init(out->segments + segment, seg_rows, part->cols, seg_nnz);
-        if (!sparse::allocate(out->segments + segment, seg_rows != 0u ? 1u : 0u, slice_row_offsets, slice_widths)) {
+        init(out->segments + segment, seg_rows, part->cols, seg_nnz);
+        if (!allocate(out->segments + segment, seg_rows != 0u ? 1u : 0u, slice_row_offsets, slice_widths)) {
             clear(out);
             return 0;
         }
@@ -1532,9 +1532,9 @@ inline int allocate_bucketed_sliced_execution_partition(bucketed_sliced_ell_part
     return row_cursor == out->rows;
 }
 
-inline std::uint64_t sliced_execution_segment_bytes(const sparse::sliced_ell *part) {
+inline std::uint64_t sliced_execution_segment_bytes(const ::cellerator::tensor::base::sliced_ell *part) {
     return part != 0
-        ? (std::uint64_t) packed_bytes((const sparse::sliced_ell *) 0,
+        ? (std::uint64_t) packed_bytes((const ::cellerator::tensor::base::sliced_ell *) 0,
                                        part->rows,
                                        part->cols,
                                        part->nnz,
@@ -1544,28 +1544,28 @@ inline std::uint64_t sliced_execution_segment_bytes(const sparse::sliced_ell *pa
 }
 
 inline int fill_bucketed_sliced_execution_partition(bucketed_sliced_ell_partition *out,
-                                                    const sparse::sliced_ell *part,
+                                                    const ::cellerator::tensor::base::sliced_ell *part,
                                                     const sliced_execution_bucket_layout &layout) {
     if (out == 0 || part == 0) return 0;
     for (std::uint32_t segment = 0u; segment < out->segment_count; ++segment) {
         const std::uint32_t row_begin = layout.segment_row_offsets[segment];
         const std::uint32_t row_end = layout.segment_row_offsets[segment + 1u];
-        sparse::sliced_ell *dst = out->segments + segment;
+        ::cellerator::tensor::base::sliced_ell *dst = out->segments + segment;
         const std::uint32_t seg_width = dst->slice_count != 0u ? dst->slice_widths[0] : 0u;
         for (std::uint32_t pos = row_begin; pos < row_end; ++pos) {
             const std::uint32_t canonical_row = layout.row_order[pos];
             const std::uint32_t exec_row = out->segment_row_offsets[segment] + (pos - row_begin);
             const std::uint32_t dst_row = pos - row_begin;
-            const std::uint32_t src_slice = sparse::find_slice(part, canonical_row);
+            const std::uint32_t src_slice = find_slice(part, canonical_row);
             const std::uint32_t src_row_begin = src_slice < part->slice_count ? part->slice_row_offsets[src_slice] : 0u;
             const std::uint32_t src_width = src_slice < part->slice_count ? part->slice_widths[src_slice] : 0u;
-            const std::size_t src_base = sparse::slice_slot_base(part, src_slice)
+            const std::size_t src_base = slice_slot_base(part, src_slice)
                 + (std::size_t) (canonical_row - src_row_begin) * (std::size_t) src_width;
             const std::size_t dst_base = (std::size_t) dst_row * (std::size_t) seg_width;
             std::size_t dst_slot = 0u;
             for (std::uint32_t src_slot = 0u; src_slot < src_width; ++src_slot) {
                 const types::idx_t col = part->col_idx[src_base + src_slot];
-                if (col == sparse::sliced_ell_invalid_col) continue;
+                if (col == ::cellerator::tensor::base::sliced_ell_invalid_col) continue;
                 dst->col_idx[dst_base + dst_slot] = col;
                 dst->val[dst_base + dst_slot] = part->val[src_base + src_slot];
                 ++dst_slot;
@@ -1578,7 +1578,7 @@ inline int fill_bucketed_sliced_execution_partition(bucketed_sliced_ell_partitio
 }
 
 inline int build_bucketed_sliced_execution_partition(bucketed_sliced_ell_partition *out,
-                                                     const sparse::sliced_ell *part,
+                                                     const ::cellerator::tensor::base::sliced_ell *part,
                                                      std::uint32_t requested_bucket_count,
                                                      std::uint64_t *bucketed_bytes_out) {
     sliced_execution_bucket_layout layout;
@@ -1619,7 +1619,7 @@ inline int build_bucketed_sliced_execution_partition(bucketed_sliced_ell_partiti
     return 1;
 }
 
-inline int choose_bucket_count_for_sliced_part(const sparse::sliced_ell *part,
+inline int choose_bucket_count_for_sliced_part(const ::cellerator::tensor::base::sliced_ell *part,
                                                std::uint32_t *bucket_count_out,
                                                std::uint64_t *bucketed_bytes_out) {
     const std::uint32_t rows = part != 0 ? part->rows : 0u;
@@ -1642,16 +1642,16 @@ inline int choose_bucket_count_for_sliced_part(const sparse::sliced_ell *part,
 }
 
 inline int build_optimized_partition_from_canonical_part(bucketed_blocked_ell_partition *out,
-                                                         const sparse::blocked_ell *canonical_part,
+                                                         const ::cellerator::tensor::base::blocked_ell *canonical_part,
                                                          const std::uint32_t *canonical_to_exec_cols,
                                                          const std::uint32_t *exec_to_canonical_cols,
                                                          std::uint32_t bucket_count,
                                                          std::uint64_t *bucketed_bytes_out) {
-    sparse::coo canonical_coo;
-    sparse::blocked_ell permuted_part;
+    ::cellshard::triplet canonical_coo;
+    ::cellerator::tensor::base::blocked_ell permuted_part;
     int ok = 0;
-    sparse::init(&canonical_coo);
-    sparse::init(&permuted_part);
+    init(&canonical_coo);
+    init(&permuted_part);
     if (out == 0 || canonical_part == 0) return 0;
     if (!blocked_ell_to_canonical_coo(canonical_part, &canonical_coo)) goto done;
     if (!::cellshard::convert::blocked_ell_from_coo(&canonical_coo,
@@ -1669,18 +1669,18 @@ inline int build_optimized_partition_from_canonical_part(bucketed_blocked_ell_pa
     ok = 1;
 
 done:
-    sparse::clear(&permuted_part);
-    sparse::clear(&canonical_coo);
+    clear(&permuted_part);
+    clear(&canonical_coo);
     return ok;
 }
 
 inline int reconstruct_canonical_blocked_ell_part(const bucketed_blocked_ell_partition *optimized_part,
                                                   const std::uint32_t *exec_to_canonical_cols,
                                                   std::uint32_t block_size,
-                                                  sparse::blocked_ell *out) {
-    sparse::coo canonical_coo;
+                                                  ::cellerator::tensor::base::blocked_ell *out) {
+    ::cellshard::triplet canonical_coo;
     int ok = 0;
-    sparse::init(&canonical_coo);
+    init(&canonical_coo);
     if (optimized_part == 0 || out == 0 || block_size == 0u) return 0;
     if (!bucketed_partition_to_canonical_coo(optimized_part, exec_to_canonical_cols, &canonical_coo)) goto done;
     if (!::cellshard::convert::blocked_ell_from_coo(&canonical_coo,
@@ -1693,7 +1693,7 @@ inline int reconstruct_canonical_blocked_ell_part(const bucketed_blocked_ell_par
     ok = 1;
 
 done:
-    sparse::clear(&canonical_coo);
+    clear(&canonical_coo);
     return ok;
 }
 
@@ -1723,7 +1723,7 @@ inline int finalize_shard_block_size(const std::uint32_t *partition_block_sizes,
     return 1;
 }
 
-inline int build_heuristic_bucketed_optimized_shard_from_parts(sparse::blocked_ell *const *parts,
+inline int build_heuristic_bucketed_optimized_shard_from_parts(::cellerator::tensor::base::blocked_ell *const *parts,
                                                                std::uint32_t partition_count,
                                                                std::uint32_t cols,
                                                                bucketed_blocked_ell_shard *out,
@@ -1746,14 +1746,14 @@ inline int build_heuristic_bucketed_optimized_shard_from_parts(sparse::blocked_e
     std::uint64_t fill_weight = 0u;
     double fill_weighted_sum = 0.0;
     std::uint32_t shard_segment_count = 0u;
-    sparse::coo canonical_coo;
-    sparse::blocked_ell permuted;
+    ::cellshard::triplet canonical_coo;
+    ::cellerator::tensor::base::blocked_ell permuted;
 
     if (out == 0) return 0;
     clear(out);
     init(out);
-    sparse::init(&canonical_coo);
-    sparse::init(&permuted);
+    init(&canonical_coo);
+    init(&permuted);
     if (!build_shard_column_maps(parts,
                                  partition_count,
                                  cols,
@@ -1780,11 +1780,11 @@ inline int build_heuristic_bucketed_optimized_shard_from_parts(sparse::blocked_e
     }
 
     for (std::uint32_t partition = 0u; partition < partition_count; ++partition) {
-        const sparse::blocked_ell *canonical_part = parts != 0 ? parts[partition] : 0;
+        const ::cellerator::tensor::base::blocked_ell *canonical_part = parts != 0 ? parts[partition] : 0;
         std::uint32_t bucket_count = 1u;
         std::uint64_t bucketed_bytes = 0u;
         const std::uint64_t blocked_bytes = canonical_part != 0
-            ? packed_bytes((const sparse::blocked_ell *) 0,
+            ? packed_bytes((const ::cellerator::tensor::base::blocked_ell *) 0,
                            canonical_part->rows,
                            canonical_part->cols,
                            canonical_part->nnz,
@@ -1822,10 +1822,10 @@ inline int build_heuristic_bucketed_optimized_shard_from_parts(sparse::blocked_e
         if (partition_execution_bytes != 0) partition_execution_bytes[partition] = bucketed_bytes != 0u ? bucketed_bytes : blocked_bytes;
         if (partition_blocked_ell_bytes != 0) partition_blocked_ell_bytes[partition] = blocked_bytes;
         if (partition_bucketed_blocked_ell_bytes != 0) partition_bucketed_blocked_ell_bytes[partition] = bucketed_bytes;
-        sparse::clear(&canonical_coo);
-        sparse::init(&canonical_coo);
-        sparse::clear(&permuted);
-        sparse::init(&permuted);
+        clear(&canonical_coo);
+        init(&canonical_coo);
+        clear(&permuted);
+        init(&permuted);
     }
     out->partition_row_offsets[(std::size_t) partition_count] = local_rows;
     out->rows = local_rows;
@@ -1834,22 +1834,22 @@ inline int build_heuristic_bucketed_optimized_shard_from_parts(sparse::blocked_e
     if (shard_fill_ratio_out != 0) *shard_fill_ratio_out = fill_weight != 0u ? (float) (fill_weighted_sum / (double) fill_weight) : 0.0f;
     if (shard_execution_bytes_out != 0) *shard_execution_bytes_out = shard_bucketed_bytes != 0u ? shard_bucketed_bytes : shard_blocked_bytes;
     if (shard_bucketed_blocked_ell_bytes_out != 0) *shard_bucketed_blocked_ell_bytes_out = shard_bucketed_bytes != 0u ? shard_bucketed_bytes : shard_blocked_bytes;
-    sparse::clear(&canonical_coo);
-    sparse::clear(&permuted);
+    clear(&canonical_coo);
+    clear(&permuted);
     return 1;
 
 done:
     std::free(exec_to_canonical_cols);
     std::free(canonical_to_exec_cols);
-    sparse::clear(&canonical_coo);
-    sparse::clear(&permuted);
+    clear(&canonical_coo);
+    clear(&permuted);
     clear(out);
     init(out);
     return 0;
 }
 
 #if CELLSHARD_ENABLE_CUDA
-inline int build_graph_bucketed_optimized_shard_from_parts(sparse::blocked_ell *const *parts,
+inline int build_graph_bucketed_optimized_shard_from_parts(::cellerator::tensor::base::blocked_ell *const *parts,
                                                            std::uint32_t partition_count,
                                                            std::uint32_t cols,
                                                            bucketed_blocked_ell_shard *out,
@@ -1872,19 +1872,19 @@ inline int build_graph_bucketed_optimized_shard_from_parts(sparse::blocked_ell *
     std::uint64_t shard_blocked_bytes = 0u;
     std::uint64_t fill_weight = 0u;
     double fill_weighted_sum = 0.0;
-    sparse::coo sampled_shard;
-    sparse::coo canonical_coo;
-    sparse::coo permuted_coo;
-    sparse::blocked_ell optimized_part;
+    ::cellshard::triplet sampled_shard;
+    ::cellshard::triplet canonical_coo;
+    ::cellshard::triplet permuted_coo;
+    ::cellerator::tensor::base::blocked_ell optimized_part;
     int device = 0;
 
     if (out == 0) return 0;
     clear(out);
     init(out);
-    sparse::init(&sampled_shard);
-    sparse::init(&canonical_coo);
-    sparse::init(&permuted_coo);
-    sparse::init(&optimized_part);
+    init(&sampled_shard);
+    init(&canonical_coo);
+    init(&permuted_coo);
+    init(&optimized_part);
     if (!bucket::blocked_ell_cuda_current_device(&device)) goto done;
     if (!build_sampled_shard_coo(parts, partition_count, cols, sampled_row_budget, &sampled_shard)) goto done;
     if (!build_identity_col_maps(cols, &exec_to_canonical_cols, &canonical_to_exec_cols)) goto done;
@@ -1918,7 +1918,7 @@ inline int build_graph_bucketed_optimized_shard_from_parts(sparse::blocked_ell *
     }
 
     for (std::uint32_t partition = 0u; partition < partition_count; ++partition) {
-        const sparse::blocked_ell *canonical_part = parts != 0 ? parts[partition] : 0;
+        const ::cellerator::tensor::base::blocked_ell *canonical_part = parts != 0 ? parts[partition] : 0;
         bucketed_blocked_ell_partition *bucketed = out->partitions + partition;
         convert::blocked_ell_tune_result picked = { 0u, 0.0, 0u };
         std::uint64_t blocked_bytes = 0u;
@@ -1927,12 +1927,12 @@ inline int build_graph_bucketed_optimized_shard_from_parts(sparse::blocked_ell *
         std::uint32_t *canonical_to_exec_rows = 0;
         init(bucketed);
         out->partition_row_offsets[partition] = local_rows;
-        sparse::clear(&canonical_coo);
-        sparse::clear(&permuted_coo);
-        sparse::clear(&optimized_part);
-        sparse::init(&canonical_coo);
-        sparse::init(&permuted_coo);
-        sparse::init(&optimized_part);
+        clear(&canonical_coo);
+        clear(&permuted_coo);
+        clear(&optimized_part);
+        init(&canonical_coo);
+        init(&permuted_coo);
+        init(&optimized_part);
         if (canonical_part == 0) goto done;
         if (!blocked_ell_to_canonical_coo(canonical_part, &canonical_coo)) goto graph_row_done;
         if (!build_identity_u32_maps(canonical_coo.rows, &exec_to_canonical_rows, &canonical_to_exec_rows)) goto graph_row_done;
@@ -1961,7 +1961,7 @@ inline int build_graph_bucketed_optimized_shard_from_parts(sparse::blocked_ell *
                                                            &picked)) {
             goto graph_row_done;
         }
-        blocked_bytes = (std::uint64_t) packed_bytes((const sparse::blocked_ell *) 0,
+        blocked_bytes = (std::uint64_t) packed_bytes((const ::cellerator::tensor::base::blocked_ell *) 0,
                                                      optimized_part.rows,
                                                      optimized_part.cols,
                                                      optimized_part.nnz,
@@ -2007,26 +2007,26 @@ graph_row_done:
     if (shard_fill_ratio_out != 0) *shard_fill_ratio_out = fill_weight != 0u ? (float) (fill_weighted_sum / (double) fill_weight) : 0.0f;
     if (shard_execution_bytes_out != 0) *shard_execution_bytes_out = shard_execution_bytes;
     if (shard_bucketed_blocked_ell_bytes_out != 0) *shard_bucketed_blocked_ell_bytes_out = shard_execution_bytes != 0u ? shard_execution_bytes : shard_blocked_bytes;
-    sparse::clear(&sampled_shard);
-    sparse::clear(&canonical_coo);
-    sparse::clear(&permuted_coo);
-    sparse::clear(&optimized_part);
+    clear(&sampled_shard);
+    clear(&canonical_coo);
+    clear(&permuted_coo);
+    clear(&optimized_part);
     return 1;
 
 done:
     std::free(exec_to_canonical_cols);
     std::free(canonical_to_exec_cols);
-    sparse::clear(&sampled_shard);
-    sparse::clear(&canonical_coo);
-    sparse::clear(&permuted_coo);
-    sparse::clear(&optimized_part);
+    clear(&sampled_shard);
+    clear(&canonical_coo);
+    clear(&permuted_coo);
+    clear(&optimized_part);
     clear(out);
     init(out);
     return 0;
 }
 #endif
 
-inline int build_bucketed_optimized_shard_from_parts(sparse::blocked_ell *const *parts,
+inline int build_bucketed_optimized_shard_from_parts(::cellerator::tensor::base::blocked_ell *const *parts,
                                                      std::uint32_t partition_count,
                                                      std::uint32_t cols,
                                                      bucketed_blocked_ell_shard *out,
@@ -2200,7 +2200,7 @@ inline int load_execution_partition_blob(std::FILE *fp, bucketed_blocked_ell_par
     if (!read_sharded_block(fp, &part->cols, sizeof(part->cols), 1u)) return 0;
     if (!read_sharded_block(fp, &part->nnz, sizeof(part->nnz), 1u)) return 0;
     if (!read_sharded_block(fp, &part->segment_count, sizeof(part->segment_count), 1u)) return 0;
-    part->segments = part->segment_count != 0u ? (sparse::blocked_ell *) std::calloc((std::size_t) part->segment_count, sizeof(sparse::blocked_ell)) : 0;
+    part->segments = part->segment_count != 0u ? (::cellerator::tensor::base::blocked_ell *) std::calloc((std::size_t) part->segment_count, sizeof(::cellerator::tensor::base::blocked_ell)) : 0;
     part->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) part->segment_count + 1u, sizeof(std::uint32_t));
     part->exec_to_canonical_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
     part->canonical_to_exec_rows = part->rows != 0u ? (std::uint32_t *) std::calloc((std::size_t) part->rows, sizeof(std::uint32_t)) : 0;
@@ -2212,7 +2212,7 @@ inline int load_execution_partition_blob(std::FILE *fp, bucketed_blocked_ell_par
         clear(part);
         return 0;
     }
-    for (segment = 0u; segment < part->segment_count; ++segment) sparse::init(part->segments + segment);
+    for (segment = 0u; segment < part->segment_count; ++segment) init(part->segments + segment);
     if (!read_sharded_block(fp, part->segment_row_offsets, sizeof(std::uint32_t), (std::size_t) part->segment_count + 1u)) {
         clear(part);
         return 0;

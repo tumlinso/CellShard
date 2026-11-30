@@ -1,7 +1,8 @@
 #pragma once
 
-#include "../formats/blocked_ell.cuh"
-#include "../formats/triplet.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
+#include <Cellerator/common/real/fp16.cuh>
+#include <CellShard/formats/triplet.cuh>
 
 #include <cub/cub.cuh>
 #include <cuda_runtime.h>
@@ -26,7 +27,7 @@ struct blocked_ell_from_coo_cuda_workspace {
 
     unsigned int *d_row_idx;
     unsigned int *d_col_idx;
-    __half *d_val;
+    ::cellerator::real::f16_t *d_val;
 
     unsigned int *d_feature_to_global;
 
@@ -123,7 +124,7 @@ __global__ static void fill_invalid_block_cols_kernel(types::idx_t count,
     const types::idx_t stride = (types::idx_t) (blockDim.x * gridDim.x);
     types::idx_t i = tid;
     while (i < count) {
-        block_cols[i] = sparse::blocked_ell_invalid_col;
+        block_cols[i] = ::cellerator::tensor::base::blocked_ell_invalid_col;
         i += stride;
     }
 }
@@ -196,9 +197,9 @@ __global__ static void count_nonzero_blocked_values_kernel(types::u64 value_coun
         const types::idx_t block_col = block_cols[(types::u64) row_block * (types::u64) ell_width + slot];
         const types::u32 col = (types::u32) block_col * block_size + col_in_block;
         if (row < rows
-            && block_col != sparse::blocked_ell_invalid_col
+            && block_col != ::cellerator::tensor::base::blocked_ell_invalid_col
             && col < cols
-            && __half2float(values[i]) != 0.0f) {
+            && ::cellerator::real::load_f16_storage(values[i]) != 0.0f) {
             ++local;
         }
     }
@@ -271,7 +272,7 @@ __host__ __forceinline__ int reserve_upload(blocked_ell_from_coo_cuda_workspace 
                                                      "cudaMalloc blocked_ell_from_coo row_idx")) return 0;
         if (!detail::blocked_ell_from_coo_cuda_check(cudaMalloc(&ws->d_col_idx, (std::size_t) nnz * sizeof(unsigned int)),
                                                      "cudaMalloc blocked_ell_from_coo col_idx")) return 0;
-        if (!detail::blocked_ell_from_coo_cuda_check(cudaMalloc(&ws->d_val, (std::size_t) nnz * sizeof(__half)),
+        if (!detail::blocked_ell_from_coo_cuda_check(cudaMalloc(&ws->d_val, (std::size_t) nnz * sizeof(::cellerator::real::f16_t)),
                                                      "cudaMalloc blocked_ell_from_coo val")) return 0;
     }
     ws->nnz_capacity = nnz;
@@ -464,7 +465,7 @@ __host__ __forceinline__ dim3 blocked_ell_from_coo_grid(types::nnz_t n) {
 }
 
 __host__ __forceinline__ int upload_coo(blocked_ell_from_coo_cuda_workspace *ws,
-                                        const sparse::coo *src,
+                                        const ::cellshard::triplet *src,
                                         const types::u32 *feature_to_global) {
     const dim3 block(256u, 1u, 1u);
     const dim3 grid = blocked_ell_from_coo_grid(src != 0 ? src->nnz : 0u);
@@ -487,7 +488,7 @@ __host__ __forceinline__ int upload_coo(blocked_ell_from_coo_cuda_workspace *ws,
                                                      "cudaMemcpyAsync blocked_ell_from_coo col_idx")) return 0;
         if (!detail::blocked_ell_from_coo_cuda_check(cudaMemcpyAsync(ws->d_val,
                                                                      src->val,
-                                                                     (std::size_t) src->nnz * sizeof(__half),
+                                                                     (std::size_t) src->nnz * sizeof(::cellerator::real::f16_t),
                                                                      cudaMemcpyHostToDevice,
                                                                      ws->stream),
                                                      "cudaMemcpyAsync blocked_ell_from_coo val")) return 0;
@@ -602,7 +603,7 @@ __host__ __forceinline__ int evaluate_block_size(blocked_ell_from_coo_cuda_works
 }
 
 __host__ __forceinline__ int choose_blocked_ell_block_size_from_coo_cuda(
-    const sparse::coo *src,
+    const ::cellshard::triplet *src,
     types::dim_t cols,
     const types::u32 *feature_to_global,
     const unsigned int *candidates,
@@ -664,11 +665,11 @@ __host__ __forceinline__ int choose_blocked_ell_block_size_from_coo_cuda(
 }
 
 __host__ __forceinline__ int blocked_ell_from_coo_cuda(
-    const sparse::coo *src,
+    const ::cellshard::triplet *src,
     types::dim_t cols,
     const types::u32 *feature_to_global,
     unsigned int block_size,
-    sparse::blocked_ell *dst,
+    ::cellerator::tensor::base::blocked_ell *dst,
     int device,
     blocked_ell_from_coo_cuda_workspace *workspace = 0,
     cudaStream_t stream = (cudaStream_t) 0
@@ -703,9 +704,9 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     }
     block_col_count = (types::idx_t) row_blocks * (types::idx_t) ell_width;
 
-    sparse::clear(dst);
-    sparse::init(dst, src->rows, cols, src->nnz, block_size, ell_width * block_size);
-    if (!sparse::allocate(dst)) {
+    clear(dst);
+    init(dst, src->rows, cols, src->nnz, block_size, ell_width * block_size);
+    if (!allocate(dst)) {
         if (owns_ws) clear(ws);
         return 0;
     }
@@ -717,7 +718,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
 
     if (!reserve_output(ws, src->rows, ell_width, block_size)) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
 
@@ -731,7 +732,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     );
     if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "build_block_sort_keys_kernel final")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (!detail::blocked_ell_from_coo_cuda_check(cudaMemsetAsync(ws->d_row_block_counts,
@@ -740,7 +741,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                  ws->stream),
                                                  "cudaMemsetAsync blocked_ell_from_coo row_block_counts final")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (cub::DeviceRadixSort::SortPairs(ws->d_sort_tmp,
@@ -755,7 +756,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                         ws->stream) != cudaSuccess) {
         std::fprintf(stderr, "CUB error at blocked_ell_from_coo sort pairs final\n");
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     detail::kernels::mark_block_group_heads_and_count_kernel<<<grid, block, 0, ws->stream>>>(
@@ -766,7 +767,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     );
     if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "mark_block_group_heads_and_count_kernel final")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (cub::DeviceScan::ExclusiveSum(ws->d_scan_tmp,
@@ -777,7 +778,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                       ws->stream) != cudaSuccess) {
         std::fprintf(stderr, "CUB error at blocked_ell_from_coo group scan final\n");
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (cub::DeviceScan::ExclusiveSum(ws->d_scan_tmp,
@@ -788,7 +789,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                       ws->stream) != cudaSuccess) {
         std::fprintf(stderr, "CUB error at blocked_ell_from_coo row-block scan final\n");
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (!detail::blocked_ell_from_coo_cuda_check(cudaMemsetAsync(ws->d_output_val,
@@ -797,7 +798,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                  ws->stream),
                                                  "cudaMemsetAsync blocked_ell_from_coo output val")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     detail::kernels::fill_invalid_block_cols_kernel<<<blocked_ell_from_coo_grid(block_col_count), block, 0, ws->stream>>>(
@@ -806,7 +807,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     );
     if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "fill_invalid_block_cols_kernel")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     detail::kernels::scatter_block_col_ids_kernel<<<grid, block, 0, ws->stream>>>(
@@ -820,7 +821,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     );
     if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "scatter_block_col_ids_kernel")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     detail::kernels::scatter_blocked_values_kernel<<<grid, block, 0, ws->stream>>>(
@@ -838,7 +839,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
     );
     if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "scatter_blocked_values_kernel")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (!detail::blocked_ell_from_coo_cuda_check(cudaMemsetAsync(ws->d_output_nnz,
@@ -847,7 +848,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                  ws->stream),
                                                  "cudaMemsetAsync blocked_ell_from_coo output nnz")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     {
@@ -864,7 +865,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
         );
         if (!detail::blocked_ell_from_coo_cuda_check(cudaGetLastError(), "count_nonzero_blocked_values_kernel")) {
             if (owns_ws) clear(ws);
-            sparse::clear(dst);
+            clear(dst);
             return 0;
         }
     }
@@ -876,7 +877,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                      ws->stream),
                                                      "cudaMemcpyAsync blocked_ell_from_coo block cols")) {
             if (owns_ws) clear(ws);
-            sparse::clear(dst);
+            clear(dst);
             return 0;
         }
     }
@@ -888,7 +889,7 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                      ws->stream),
                                                      "cudaMemcpyAsync blocked_ell_from_coo values")) {
             if (owns_ws) clear(ws);
-            sparse::clear(dst);
+            clear(dst);
             return 0;
         }
     }
@@ -899,12 +900,12 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
                                                                  ws->stream),
                                                  "cudaMemcpyAsync blocked_ell_from_coo output nnz")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     if (!detail::blocked_ell_from_coo_cuda_check(cudaStreamSynchronize(ws->stream), "cudaStreamSynchronize blocked_ell_from_coo final")) {
         if (owns_ws) clear(ws);
-        sparse::clear(dst);
+        clear(dst);
         return 0;
     }
     dst->nnz = actual_nnz;
@@ -913,12 +914,12 @@ __host__ __forceinline__ int blocked_ell_from_coo_cuda(
 }
 
 __host__ __forceinline__ int blocked_ell_from_coo_cuda_auto(
-    const sparse::coo *src,
+    const ::cellshard::triplet *src,
     types::dim_t cols,
     const types::u32 *feature_to_global,
     const unsigned int *candidates,
     unsigned int candidate_count,
-    sparse::blocked_ell *dst,
+    ::cellerator::tensor::base::blocked_ell *dst,
     int device,
     blocked_ell_tune_result *picked = 0,
     blocked_ell_from_coo_cuda_workspace *workspace = 0,

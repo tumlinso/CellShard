@@ -1,6 +1,6 @@
 #pragma once
 
-static inline int build_bucketed_optimized_shard(const std::vector<sparse::blocked_ell> &parts,
+static inline int build_bucketed_optimized_shard(const std::vector<::cellerator::tensor::base::blocked_ell> &parts,
                                                  std::uint32_t cols,
                                                  int device,
                                                  cellshard::bucketed_blocked_ell_shard *out) {
@@ -8,12 +8,12 @@ static inline int build_bucketed_optimized_shard(const std::vector<sparse::block
     owned_buffer<std::uint32_t> canonical_to_exec_cols;
     std::uint32_t local_rows = 0u;
     std::uint32_t local_nnz = 0u;
-    sparse::coo canonical_coo;
-    sparse::blocked_ell permuted;
+    ::cellshard::triplet canonical_coo;
+    ::cellerator::tensor::base::blocked_ell permuted;
 
     if (out == nullptr) return 0;
-    cellshard::clear(out);
-    cellshard::init(out);
+    clear(out);
+    init(out);
     if (!build_shard_column_maps(parts, cols, &exec_to_canonical_cols, &canonical_to_exec_cols)) return 0;
 
     out->rows = 0u;
@@ -28,20 +28,20 @@ static inline int build_bucketed_optimized_shard(const std::vector<sparse::block
     out->canonical_to_exec_cols = cols != 0u ? (std::uint32_t *) std::calloc(cols, sizeof(std::uint32_t)) : nullptr;
     if ((out->partition_count != 0u && (out->partitions == nullptr || out->partition_row_offsets == nullptr))
         || (cols != 0u && (out->exec_to_canonical_cols == nullptr || out->canonical_to_exec_cols == nullptr))) {
-        cellshard::clear(out);
+        clear(out);
         return 0;
     }
     if (cols != 0u) {
         std::memcpy(out->exec_to_canonical_cols, exec_to_canonical_cols.data(), (std::size_t) cols * sizeof(std::uint32_t));
         std::memcpy(out->canonical_to_exec_cols, canonical_to_exec_cols.data(), (std::size_t) cols * sizeof(std::uint32_t));
     }
-    sparse::init(&canonical_coo);
-    sparse::init(&permuted);
+    init(&canonical_coo);
+    init(&permuted);
     for (std::size_t part_i = 0; part_i < parts.size(); ++part_i) {
         std::uint32_t bucket_count = 1u;
         std::uint64_t bucketed_bytes = 0u;
         cellshard::bucketed_blocked_ell_partition *bucketed = out->partitions + part_i;
-        cellshard::init(bucketed);
+        init(bucketed);
         out->partition_row_offsets[part_i] = local_rows;
         if (!blocked_ell_to_canonical_coo(&parts[part_i], &canonical_coo)
             || !cellshard::convert::blocked_ell_from_coo(&canonical_coo,
@@ -51,18 +51,18 @@ static inline int build_bucketed_optimized_shard(const std::vector<sparse::block
                                                          &permuted)
             || !choose_bucket_count_for_part(&permuted, device, &bucket_count)
             || !cellshard::build_bucketed_blocked_ell_partition(bucketed, &permuted, bucket_count, &bucketed_bytes)) {
-            sparse::clear(&canonical_coo);
-            sparse::clear(&permuted);
-            cellshard::clear(out);
+            clear(&canonical_coo);
+            clear(&permuted);
+            clear(out);
             return 0;
         }
         if (cols != 0u) {
             bucketed->exec_to_canonical_cols = (std::uint32_t *) std::calloc(cols, sizeof(std::uint32_t));
             bucketed->canonical_to_exec_cols = (std::uint32_t *) std::calloc(cols, sizeof(std::uint32_t));
             if (bucketed->exec_to_canonical_cols == nullptr || bucketed->canonical_to_exec_cols == nullptr) {
-                sparse::clear(&canonical_coo);
-                sparse::clear(&permuted);
-                cellshard::clear(out);
+                clear(&canonical_coo);
+                clear(&permuted);
+                clear(out);
                 return 0;
             }
             std::memcpy(bucketed->exec_to_canonical_cols, out->exec_to_canonical_cols, (std::size_t) cols * sizeof(std::uint32_t));
@@ -71,31 +71,31 @@ static inline int build_bucketed_optimized_shard(const std::vector<sparse::block
         local_rows += bucketed->rows;
         local_nnz += bucketed->nnz;
         out->nnz += bucketed->nnz;
-        sparse::clear(&canonical_coo);
-        sparse::init(&canonical_coo);
-        sparse::clear(&permuted);
-        sparse::init(&permuted);
+        clear(&canonical_coo);
+        init(&canonical_coo);
+        clear(&permuted);
+        init(&permuted);
     }
     out->partition_row_offsets[parts.size()] = local_rows;
     out->rows = local_rows;
     (void) local_nnz;
-    sparse::clear(&canonical_coo);
-    sparse::clear(&permuted);
+    clear(&canonical_coo);
+    clear(&permuted);
     return 1;
 }
 
 static inline int clone_bucketed_sliced_partition(cellshard::bucketed_sliced_ell_partition *dst,
                                                   const cellshard::bucketed_sliced_ell_partition *src) {
     if (dst == nullptr || src == nullptr) return 0;
-    cellshard::clear(dst);
-    cellshard::init(dst);
+    clear(dst);
+    init(dst);
     dst->rows = src->rows;
     dst->cols = src->cols;
     dst->nnz = src->nnz;
     dst->segment_count = src->segment_count;
     dst->canonical_slice_count = src->canonical_slice_count;
     dst->segments = dst->segment_count != 0u
-        ? (sparse::sliced_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(sparse::sliced_ell))
+        ? (::cellerator::tensor::base::sliced_ell *) std::calloc((std::size_t) dst->segment_count, sizeof(::cellerator::tensor::base::sliced_ell))
         : nullptr;
     dst->segment_row_offsets = (std::uint32_t *) std::calloc((std::size_t) dst->segment_count + 1u, sizeof(std::uint32_t));
     dst->canonical_slice_row_offsets =
@@ -109,7 +109,7 @@ static inline int clone_bucketed_sliced_partition(cellshard::bucketed_sliced_ell
         || (dst->canonical_slice_row_offsets == nullptr)
         || (dst->canonical_slice_count != 0u && dst->canonical_slice_widths == nullptr)
         || (dst->rows != 0u && (dst->exec_to_canonical_rows == nullptr || dst->canonical_to_exec_rows == nullptr))) {
-        cellshard::clear(dst);
+        clear(dst);
         return 0;
     }
     if (dst->segment_count != 0u) {
@@ -130,17 +130,17 @@ static inline int clone_bucketed_sliced_partition(cellshard::bucketed_sliced_ell
                     (std::size_t) dst->canonical_slice_count * sizeof(std::uint32_t));
     }
     for (std::uint32_t segment = 0u; segment < dst->segment_count; ++segment) {
-        const sparse::sliced_ell *src_segment = src->segments + segment;
-        sparse::init(dst->segments + segment, src_segment->rows, src_segment->cols, src_segment->nnz);
-        if (!sparse::allocate(dst->segments + segment,
+        const ::cellerator::tensor::base::sliced_ell *src_segment = src->segments + segment;
+        init(dst->segments + segment, src_segment->rows, src_segment->cols, src_segment->nnz);
+        if (!allocate(dst->segments + segment,
                               src_segment->slice_count,
                               src_segment->slice_row_offsets,
                               src_segment->slice_widths)) {
-            cellshard::clear(dst);
+            clear(dst);
             return 0;
         }
         {
-            const std::size_t slots = (std::size_t) sparse::total_slots(src_segment);
+            const std::size_t slots = (std::size_t) ::cellerator::tensor::base::total_slots(src_segment);
             if (slots != 0u) {
                 std::memcpy(dst->segments[segment].col_idx, src_segment->col_idx, slots * sizeof(cellshard::types::idx_t));
                 std::memcpy(dst->segments[segment].val, src_segment->val, slots * sizeof(real::storage_t));
@@ -150,21 +150,21 @@ static inline int clone_bucketed_sliced_partition(cellshard::bucketed_sliced_ell
     return 1;
 }
 
-static inline int choose_bucket_count_for_sliced_part_exact(const sparse::sliced_ell *part,
+static inline int choose_bucket_count_for_sliced_part_exact(const ::cellerator::tensor::base::sliced_ell *part,
                                                             std::uint32_t *bucket_count_out,
                                                             std::uint64_t *bucketed_bytes_out = nullptr) {
     return cellshard::choose_bucket_count_for_sliced_ell_partition(part, bucket_count_out, bucketed_bytes_out);
 }
 
-static inline int build_bucketed_optimized_sliced_shard(const std::vector<sparse::sliced_ell> &parts,
+static inline int build_bucketed_optimized_sliced_shard(const std::vector<::cellerator::tensor::base::sliced_ell> &parts,
                                                         std::uint32_t cols,
                                                         cellshard::bucketed_sliced_ell_shard *out,
                                                         std::vector<std::uint32_t> *bucket_counts = nullptr,
                                                         std::vector<std::uint64_t> *bucketed_bytes = nullptr) {
     std::uint32_t local_rows = 0u;
     if (out == nullptr) return 0;
-    cellshard::clear(out);
-    cellshard::init(out);
+    clear(out);
+    init(out);
     out->rows = 0u;
     out->cols = cols;
     out->nnz = 0u;
@@ -174,7 +174,7 @@ static inline int build_bucketed_optimized_sliced_shard(const std::vector<sparse
         : (cellshard::bucketed_sliced_ell_partition *) std::calloc(parts.size(), sizeof(cellshard::bucketed_sliced_ell_partition));
     out->partition_row_offsets = (std::uint32_t *) std::calloc(parts.size() + 1u, sizeof(std::uint32_t));
     if ((out->partition_count != 0u && (out->partitions == nullptr || out->partition_row_offsets == nullptr))) {
-        cellshard::clear(out);
+        clear(out);
         return 0;
     }
     if (bucket_counts != nullptr) bucket_counts->assign(parts.size(), 0u);
@@ -183,20 +183,20 @@ static inline int build_bucketed_optimized_sliced_shard(const std::vector<sparse
         std::uint32_t bucket_count = 1u;
         std::uint64_t execution_bytes = 0u;
         cellshard::bucketed_sliced_ell_partition built;
-        cellshard::init(&built);
+        init(&built);
         out->partition_row_offsets[part_i] = local_rows;
         if (!choose_bucket_count_for_sliced_part_exact(&parts[part_i], &bucket_count)
             || !cellshard::build_bucketed_sliced_ell_partition(&built, &parts[part_i], bucket_count, &execution_bytes)
             || !clone_bucketed_sliced_partition(out->partitions + part_i, &built)) {
-            cellshard::clear(&built);
-            cellshard::clear(out);
+            clear(&built);
+            clear(out);
             return 0;
         }
         if (bucket_counts != nullptr) (*bucket_counts)[part_i] = bucket_count;
         if (bucketed_bytes != nullptr) (*bucketed_bytes)[part_i] = execution_bytes;
         local_rows += built.rows;
         out->nnz += built.nnz;
-        cellshard::clear(&built);
+        clear(&built);
     }
     out->partition_row_offsets[parts.size()] = local_rows;
     out->rows = local_rows;

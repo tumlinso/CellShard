@@ -1,10 +1,11 @@
 #pragma once
 
 #include "../../include/CellShard/export/dataset_export.hh"
+#include <Cellerator/common/real/fp16.cuh>
 #include "../../include/CellShard/core/real.cuh"
-#include "../../include/CellShard/formats/blocked_ell.cuh"
-#include "../../include/CellShard/formats/compressed.cuh"
-#include "../../include/CellShard/formats/sliced_ell.cuh"
+#include <Cellerator/tensor/base/blocked_ell.cuh>
+#include <CellShard/formats/compressed.cuh>
+#include <Cellerator/tensor/base/sliced_ell.cuh>
 #include "../../include/CellShard/runtime/layout/sharded.cuh"
 #include "../../include/CellShard/runtime/host/sharded_host.cuh"
 #include "../../include/CellShard/io/csh5/api.cuh"
@@ -210,25 +211,25 @@ inline unsigned long find_partition_end_for_row(const std::vector<std::uint64_t>
 
 template<typename Part>
 inline void clear_loaded_view(cellshard::sharded<Part> *view, cellshard::shard_storage *storage) {
-    if (storage != nullptr) cellshard::clear(storage);
-    if (view != nullptr) cellshard::clear(view);
+    if (storage != nullptr) clear(storage);
+    if (view != nullptr) clear(view);
 }
 
-inline void append_blocked_ell_row(const cellshard::sparse::blocked_ell *part,
+inline void append_blocked_ell_row(const ::cellerator::tensor::base::blocked_ell *part,
                                    std::uint32_t row,
                                    std::vector<std::int64_t> *indices,
                                    std::vector<float> *data) {
     const std::uint32_t block_size = part != nullptr ? part->block_size : 0u;
-    const std::uint32_t width = part != nullptr ? cellshard::sparse::ell_width_blocks(part) : 0u;
+    const std::uint32_t width = part != nullptr ? ell_width_blocks(part) : 0u;
     const std::uint32_t row_block = block_size == 0u ? 0u : row / block_size;
     if (part == nullptr || indices == nullptr || data == nullptr || block_size == 0u) return;
 
     for (std::uint32_t slot = 0u; slot < width; ++slot) {
         const std::uint32_t stored = part->blockColIdx[(std::size_t) row_block * width + slot];
-        if (stored == cellshard::sparse::blocked_ell_invalid_col) continue;
+        if (stored == ::cellerator::tensor::base::blocked_ell_invalid_col) continue;
         for (std::uint32_t col_in_block = 0u; col_in_block < block_size; ++col_in_block) {
             const std::uint32_t col = stored * block_size + col_in_block;
-            const float value = __half2float(
+            const float value = ::cellerator::real::load_f16_storage(
                 part->val[(std::size_t) row * part->ell_cols + (std::size_t) slot * block_size + col_in_block]);
             if (col >= part->cols || value == 0.0f) continue;
             indices->push_back((std::int64_t) col);
@@ -237,23 +238,23 @@ inline void append_blocked_ell_row(const cellshard::sparse::blocked_ell *part,
     }
 }
 
-inline void append_sliced_ell_row(const cellshard::sparse::sliced_ell *part,
+inline void append_sliced_ell_row(const ::cellerator::tensor::base::sliced_ell *part,
                                   std::uint32_t row,
                                   std::vector<std::int64_t> *indices,
                                   std::vector<float> *data) {
     if (part == nullptr || indices == nullptr || data == nullptr || row >= part->rows) return;
 
-    const std::uint32_t slice = cellshard::sparse::find_slice(part, row);
+    const std::uint32_t slice = find_slice(part, row);
     if (slice >= part->slice_count) return;
     const std::uint32_t row_begin = part->slice_row_offsets[slice];
     const std::uint32_t width = part->slice_widths[slice];
-    const std::size_t slot_base = cellshard::sparse::slice_slot_base(part, slice)
+    const std::size_t slot_base = slice_slot_base(part, slice)
         + (std::size_t) (row - row_begin) * (std::size_t) width;
 
     for (std::uint32_t slot = 0u; slot < width; ++slot) {
         const std::uint32_t col = part->col_idx[slot_base + slot];
-        const float value = __half2float(part->val[slot_base + slot]);
-        if (col == cellshard::sparse::sliced_ell_invalid_col || col >= part->cols || value == 0.0f) continue;
+        const float value = ::cellerator::real::load_f16_storage(part->val[slot_base + slot]);
+        if (col == ::cellerator::tensor::base::sliced_ell_invalid_col || col >= part->cols || value == 0.0f) continue;
         indices->push_back((std::int64_t) col);
         data->push_back(value);
     }

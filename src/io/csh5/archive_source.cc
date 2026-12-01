@@ -1,4 +1,4 @@
-#include "archive_source.hh"
+#include <CellShard/io/csh5/archive_source.hh>
 
 #include <CellShard/io/csh5/api.cuh>
 
@@ -117,6 +117,7 @@ bool text_table(hid_t file, const char *path, uint32_t count, TextTable *out) no
 void clear_metadata(ArchiveMetadata *metadata) noexcept {
     free(const_cast<uint64_t *>(metadata->partition_rows));
     free(const_cast<uint64_t *>(metadata->partition_input_bytes));
+    free(const_cast<uint64_t *>(metadata->partition_entries));
     free(const_cast<uint64_t *>(metadata->dataset_begin));
     free(const_cast<uint64_t *>(metadata->dataset_end));
     free(const_cast<uint64_t *>(metadata->dataset_ids.offsets));
@@ -145,13 +146,15 @@ hid_t open_partition(hid_t file, uint32_t partition_id, hsize_t *bytes) noexcept
 struct ArchiveSource::State {
     hid_t file;
     int fd;
-    uint64_t rows;
+    uint64_t rows, entries;
     uint32_t features, partitions, datasets;
     bucketed_sliced_ell_partition partition;
 };
 
 ArchiveSource::~ArchiveSource() {
     clear_metadata(&metadata_);
+    free(const_cast<uint64_t *>(observation_ids_.offsets));
+    free(const_cast<char *>(observation_ids_.data));
     if (!state_) return;
     clear(&state_->partition);
     H5Fclose(state_->file);
@@ -169,7 +172,7 @@ bool ArchiveSource::open(const char *path) noexcept {
     H5Pclose(properties);
     if (file < 0) return false;
 
-    uint64_t rows = 0, cols = 0, partitions = 0, datasets = 0, schema = 0;
+    uint64_t rows = 0, cols = 0, entries = 0, partitions = 0, datasets = 0, schema = 0;
     void *handle = nullptr;
     SourceStamp stamp{};
     bool ok = H5Fget_vfd_handle(file, H5P_DEFAULT, &handle) >= 0 && handle
@@ -179,6 +182,7 @@ bool ArchiveSource::open(const char *path) noexcept {
         && string_attr_is(file, "matrix_format", "sliced_ell")
         && string_attr_is(file, "payload_layout", "optimized_bucketed_sliced_ell")
         && u64_attr(file, "rows", &rows) && u64_attr(file, "cols", &cols)
+        && u64_attr(file, "nnz", &entries)
         && u64_attr(file, "num_partitions", &partitions) && u64_attr(file, "num_datasets", &datasets)
         && cols && cols <= UINT32_MAX && partitions <= UINT32_MAX && datasets <= UINT32_MAX;
     if (ok && H5Lexists(file, "/runtime_service", H5P_DEFAULT) > 0) {
@@ -195,6 +199,7 @@ bool ArchiveSource::open(const char *path) noexcept {
     state_->file = file;
     state_->fd = *static_cast<const int *>(handle);
     state_->rows = rows;
+    state_->entries = entries;
     state_->features = uint32_t(cols);
     state_->partitions = uint32_t(partitions);
     state_->datasets = uint32_t(datasets);
@@ -208,24 +213,41 @@ bool ArchiveSource::unchanged() const noexcept {
 }
 
 bool ArchiveSource::read_metadata() noexcept {
+    return read_metadata_impl(true);
+}
+
+bool ArchiveSource::read_numeric_metadata() noexcept {
+    return read_metadata_impl(false);
+}
+
+bool ArchiveSource::read_metadata_impl(bool need_labels) noexcept {
     if (!unchanged()) return false;
-    if (metadata_.partition_rows) return true;
-    const uint32_t partitions = state_->partitions, datasets = state_->datasets;
-    const uint64_t bytes = (uint64_t(partitions) * 2 + 1 + uint64_t(datasets) * 2) * sizeof(uint64_t);
+    if (metadata_.partition_rows && (!need_labels || metadata_.dataset_ids.offsets)) return true;
+    const uint32_t partitions = state_->partitions, datasets = need_labels ? state_->datasets : 0;
+    const uint64_t bytes = (uint64_t(partitions) * 3 + 1 + uint64_t(datasets) * 2) * sizeof(uint64_t);
     if (bytes > catalog_limit) return false;
     auto *rows = static_cast<uint64_t *>(malloc((size_t(partitions) + 1) * sizeof(uint64_t)));
     auto *sizes = partitions ? static_cast<uint64_t *>(malloc(size_t(partitions) * sizeof(uint64_t))) : nullptr;
+    auto *entries = partitions ? static_cast<uint64_t *>(malloc(size_t(partitions) * sizeof(uint64_t))) : nullptr;
     auto *begin = datasets ? static_cast<uint64_t *>(malloc(size_t(datasets) * sizeof(uint64_t))) : nullptr;
     auto *end = datasets ? static_cast<uint64_t *>(malloc(size_t(datasets) * sizeof(uint64_t))) : nullptr;
-    ArchiveMetadata out{state_->rows, state_->features, partitions, datasets, rows, sizes, begin, end, {}, {}};
-    bool ok = rows && (!partitions || sizes) && (!datasets || (begin && end))
+    ArchiveMetadata out{state_->rows, state_->features, partitions, datasets, rows, sizes, begin, end,
+                        {}, {}, state_->entries, entries};
+    bool ok = rows && (!partitions || (sizes && entries)) && (!datasets || (begin && end))
         && read_u64s(state_->file, "/matrix/partition_row_offsets", uint64_t(partitions) + 1, rows)
         && rows[0] == 0 && rows[partitions] == state_->rows
+        && (!partitions || read_u64s(state_->file, "/matrix/partition_nnz", partitions, entries))
         && (!datasets || (read_u64s(state_->file, "/datasets/row_begin", datasets, begin)
                           && read_u64s(state_->file, "/datasets/row_end", datasets, end)
-                          && text_table(state_->file, "/datasets/dataset_ids", datasets, &out.dataset_ids)))
-        && text_table(state_->file, "/provenance/feature_ids", state_->features, &out.feature_ids);
-    if (ok && !datasets) {
+                          && text_table(state_->file, "/datasets/dataset_ids", datasets, &out.dataset_ids)));
+    if (ok && need_labels) ok = text_table(state_->file, "/provenance/feature_ids", state_->features, &out.feature_ids);
+    if (ok && !need_labels) {
+        H5E_BEGIN_TRY {
+            if (H5Lexists(state_->file, "/provenance/feature_ids", H5P_DEFAULT) > 0)
+                text_table(state_->file, "/provenance/feature_ids", state_->features, &out.feature_ids);
+        } H5E_END_TRY;
+    }
+    if (ok && need_labels && !datasets) {
         auto *offset = static_cast<uint64_t *>(calloc(1, sizeof(uint64_t)));
         out.dataset_ids.offsets = offset;
         ok = offset != nullptr;
@@ -238,9 +260,59 @@ bool ArchiveSource::read_metadata() noexcept {
         if (d >= 0) H5Dclose(d);
         sizes[i] = length;
     }
-    if (ok && unchanged()) { metadata_ = out; return true; }
+    if (ok && unchanged()) {
+        clear_metadata(&metadata_);
+        metadata_ = out;
+        return true;
+    }
     clear_metadata(&out);
     return false;
+}
+
+bool ArchiveSource::read_observation_ids() noexcept {
+    if (!unchanged() || state_->rows > UINT32_MAX) return false;
+    if (observation_ids_.offsets) return true;
+    bool ok = false;
+    H5E_BEGIN_TRY {
+        if (H5Lexists(state_->file, "/provenance/global_barcodes", H5P_DEFAULT) > 0)
+            ok = text_table(state_->file, "/provenance/global_barcodes", uint32_t(state_->rows), &observation_ids_);
+    } H5E_END_TRY;
+    return ok && unchanged();
+}
+
+size_t ArchiveSource::partition_workspace(uint64_t bytes) noexcept {
+    if (!bytes || bytes > partition_limit) return 0;
+    const size_t blob = (size_t(bytes) + alignof(size_t) - 1) / alignof(size_t) * alignof(size_t);
+    return blob + size_t(bytes/29)*sizeof(size_t);
+}
+
+bool ArchiveSource::independent_workers() noexcept {
+    hbool_t enabled = false;
+    return H5is_library_threadsafe(&enabled) >= 0 && enabled;
+}
+
+bool ArchiveSource::read_partition_into(uint32_t partition_id, void *workspace, size_t capacity,
+                                        ArchivePartition *out, uint64_t *read_bytes) const noexcept {
+    if (read_bytes) *read_bytes = 0;
+    if (!out || !workspace || uintptr_t(workspace) % alignof(size_t) || !unchanged() ||
+        partition_id >= metadata_.partition_count) return false;
+    hsize_t bytes = 0;
+    const hid_t dataset = open_partition(state_->file, partition_id, &bytes);
+    if (dataset < 0) return false;
+    const size_t required = partition_workspace(bytes);
+    const bool read = required && required <= capacity && bytes == metadata_.partition_input_bytes[partition_id] &&
+        H5Dread(dataset, H5T_NATIVE_UCHAR, H5S_ALL, H5S_ALL, H5P_DEFAULT, workspace) >= 0;
+    H5Dclose(dataset);
+    if (!read) return false;
+    if (read_bytes) *read_bytes = bytes;
+    auto *positions = reinterpret_cast<size_t *>(static_cast<unsigned char *>(workspace) +
+        (size_t(bytes) + alignof(size_t) - 1) / alignof(size_t) * alignof(size_t));
+    ArchivePartition next;
+    if (!next.bind(workspace, size_t(bytes), state_->features, positions) ||
+        next.rows() != metadata_.partition_rows[partition_id+1] - metadata_.partition_rows[partition_id] ||
+        !unchanged()) return false;
+    *out = next;
+    return true;
 }
 
 bool ArchiveSource::load_partition(uint32_t partition_id, uint64_t *read_bytes) noexcept {

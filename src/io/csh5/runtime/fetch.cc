@@ -1,3 +1,5 @@
+#include <CellShard/io/csh5/archive_source.hh>
+
 #include "shared.hh"
 
 int fetch_dataset_blocked_ell_h5_partition(sharded<::cellerator::tensor::base::blocked_ell> *m,
@@ -382,7 +384,8 @@ uint32_t blob_u32(const unsigned char *p) noexcept {
     return value;
 }
 
-bool partition_blob_fits(const unsigned char *data, size_t bytes, uint32_t cols) noexcept {
+bool partition_blob_fits(const unsigned char *data, size_t bytes, uint32_t cols,
+                         size_t *positions = nullptr) noexcept {
     static_assert(sizeof(::real::storage_t) == 2 && sizeof(types::idx_t) == 4);
     if (bytes < 20) return false;
     const uint32_t rows = blob_u32(data), segments = blob_u32(data + 12);
@@ -415,12 +418,66 @@ bool partition_blob_fits(const unsigned char *data, size_t bytes, uint32_t cols)
             || blob_u32(seg + 13) != 1 || blob_u32(seg + 17) || blob_u32(seg + 21) != end - first) return false;
         const uint64_t slots = uint64_t(end - first) * blob_u32(seg + 25);
         if (slots < blob_u32(seg + 9) || slots > (bytes - at - 29) / 6) return false;
+        if (positions) positions[s] = at;
         at += 29 + 6 * size_t(slots);
     }
     return at == bytes;
 }
 
 } // namespace
+
+bool ArchivePartition::bind(const void *blob, size_t bytes, uint32_t features,
+                            size_t *positions) noexcept {
+    const auto *data = static_cast<const unsigned char *>(blob);
+    if (!partition_blob_fits(data, bytes, features, positions)) return false;
+    const uint32_t rows = blob_u32(data), segments = blob_u32(data + 12);
+    blob_ = data;
+    segment_rows_ = data + 20;
+    canonical_to_exec_ = segment_rows_ + 4*(size_t(segments) + 1 + rows);
+    segment_positions_ = positions;
+    rows_ = rows;
+    segments_ = segments;
+    return true;
+}
+
+bool ArchivePartition::row(uint32_t canonical, ArchiveRowBytes *out) const noexcept {
+    if (!out || canonical >= rows_) return false;
+    const uint32_t physical = blob_u32(canonical_to_exec_ + 4*size_t(canonical));
+    uint32_t lo = 0, hi = segments_;
+    while (hi-lo > 1) {
+        const uint32_t mid = lo + (hi-lo)/2;
+        if (physical < blob_u32(segment_rows_ + 4*size_t(mid))) hi = mid;
+        else lo = mid;
+    }
+    const auto *seg = blob_ + segment_positions_[lo];
+    const uint32_t width = blob_u32(seg + 25);
+    const size_t slot = size_t(physical - blob_u32(segment_rows_ + 4*size_t(lo)))*width;
+    const size_t slots = size_t(blob_u32(seg + 1))*width;
+    *out = {seg + 29 + slot*4, seg + 29 + slots*4 + slot*2, width};
+    return true;
+}
+
+bool ArchivePartition::validate_entries(uint32_t features, uint64_t *entries) const noexcept {
+    if (!entries || !blob_ || blob_u32(blob_ + 4) != features) return false;
+    uint64_t total = 0;
+    for (uint32_t s = 0; s < segments_; ++s) {
+        const auto *segment = blob_ + segment_positions_[s];
+        const size_t slots = size_t(blob_u32(segment + 1))*blob_u32(segment + 25);
+        const auto *indices = segment + 29;
+        uint64_t count = 0;
+        for (size_t j = 0; j < slots; ++j) {
+            const auto idx = blob_u32(indices + 4*j);
+            if (idx == ::cellerator::tensor::base::sliced_ell_invalid_col) continue;
+            if (idx >= features) return false;
+            ++count;
+        }
+        if (count != blob_u32(segment + 9)) return false;
+        total += count;
+    }
+    if (total != blob_u32(blob_ + 8)) return false;
+    *entries = total;
+    return true;
+}
 
 bool decode_archive_partition(void *blob, size_t bytes, uint32_t cols,
                               bucketed_sliced_ell_partition *out) noexcept {

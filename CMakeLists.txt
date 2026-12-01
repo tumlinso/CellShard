@@ -215,10 +215,19 @@ if(CELLSHARD_BUILD_INGEST AND NOT CELLSHARD_ENABLE_CUDA)
 endif()
 
 find_package(HDF5 REQUIRED COMPONENTS C)
-find_package(anndatapp CONFIG REQUIRED)
-if(NOT DEFINED ANNDATAPP_HAS_HDF5 OR NOT ANNDATAPP_HAS_HDF5)
+if(NOT TARGET anndatapp::anndatapp
+   OR (NOT DEFINED ANNDATAPP_HAS_HDF5 AND NOT DEFINED ANNDATAPP_ENABLE_HDF5))
+    find_package(anndatapp CONFIG REQUIRED)
+endif()
+if(DEFINED ANNDATAPP_HAS_HDF5)
+    set(_cellshard_anndata_hdf5 ${ANNDATAPP_HAS_HDF5})
+else()
+    set(_cellshard_anndata_hdf5 ${ANNDATAPP_ENABLE_HDF5})
+endif()
+if(NOT _cellshard_anndata_hdf5)
     message(FATAL_ERROR "CellShard requires anndatapp installed with its HDF5 backend enabled.")
 endif()
+unset(_cellshard_anndata_hdf5)
 
 if(NOT CELLSHARD_CELLERATOR_SOURCE_DIR)
     get_filename_component(cellshard_cellerator_parent
@@ -380,6 +389,7 @@ set(cellshard_inspect_sources
     src/io/csh5/runtime/headers.cc
     src/io/csh5/runtime/fetch.cc
     src/io/csh5/runtime/warm.cc
+    src/io/csh5/archive_source.cc
     src/runtime/storage/shard_storage.cu
     src/runtime/source/local_file_source.cc
     src/runtime/residency/host.cc
@@ -701,7 +711,6 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
     )
     if(CELLSHARD_BUILD_SERVE)
         add_library(cellshard_serve STATIC
-            src/serve/archive_source.cc
             src/serve/extent_store.cc
             src/serve/service_main.cc
             src/serve/socket_server.cc
@@ -747,7 +756,8 @@ if(CELLSHARD_BUILD_APPS AND CELLSHARD_BUILD_EXPORT)
                 CXX_SCAN_FOR_MODULES OFF
                 OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
                 COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
-            target_link_libraries(cellshard_rds_serve PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
+            target_link_libraries(cellshard_rds_serve PRIVATE "${Cellerator_RDS_HOST_LIBRARY}"
+                ${Cellerator_RDS_HOST_DEPENDENCIES} ZLIB::ZLIB)
         else()
             find_package(Cellerator CONFIG REQUIRED COMPONENTS io)
             if(NOT Cellerator_IO_HAS_RDS)
@@ -802,7 +812,7 @@ if(CELLSHARD_BUILD_TESTS)
     if(TARGET cellshard_serve)
         add_executable(cellShardServeExtentStoreTest tests/serve_extent_store_test.cc)
         target_include_directories(cellShardServeExtentStoreTest PRIVATE src/serve)
-        target_link_libraries(cellShardServeExtentStoreTest PRIVATE cellshard_serve)
+        target_link_libraries(cellShardServeExtentStoreTest PRIVATE cellshard_serve CellShard::headers)
         add_test(NAME cellShardServeExtentStore COMMAND cellShardServeExtentStoreTest)
 
         add_executable(cellShardServeIntegrationTest
@@ -844,7 +854,8 @@ if(CELLSHARD_BUILD_TESTS)
                 CXX_SCAN_FOR_MODULES OFF
                 OBJECT_DEPENDS "${Cellerator_RDS_HOST_BMI}"
                 COMPILE_OPTIONS "-fmodule-file=cellerator.io.rds=${Cellerator_RDS_HOST_BMI}")
-            target_link_libraries(cellShardServeRdsReplay PRIVATE "${Cellerator_RDS_HOST_LIBRARY}" ZLIB::ZLIB)
+            target_link_libraries(cellShardServeRdsReplay PRIVATE "${Cellerator_RDS_HOST_LIBRARY}"
+                ${Cellerator_RDS_HOST_DEPENDENCIES} ZLIB::ZLIB)
         else()
             target_link_libraries(cellShardServeRdsReplay PRIVATE Cellerator::io)
         endif()

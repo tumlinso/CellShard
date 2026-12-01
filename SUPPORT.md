@@ -103,6 +103,7 @@ CellShard `0.1.x` is intentionally narrow.
   Blocked-ELL, Sliced-ELL, and quantized Blocked-ELL are caller-owned and should
   be exposed to CellShard through the C++ adapter contract.
 - `.csh5` is the canonical archive/container format. High-throughput repeated fetch is expected to run through generated shard `.cspack` cache files built from that container.
+- The CPU `CellShard::inspect` target exposes `<CellShard/io/csh5/archive_source.hh>` for direct read-only access to the schema-3 optimized bucketed Sliced-ELL profile. The direct partition reader binds a canonical-row view over caller-provisioned storage, preserving archived FP16 bits. Views borrow that storage until it is reused.
 - `store_execution_cspack`, `load_execution_cspack_partition`, and
   `upload_execution_payload_async` support versioned, checksummed opaque
   execution images with explicit dataset/generation/partition/feature-axis
